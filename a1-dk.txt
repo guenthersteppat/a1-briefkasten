@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -u
+umask 077
+command -v git >/dev/null || apt-get install -y git >/dev/null 2>&1
+install -d -m 700 /etc/a1-runner
+K=/etc/a1-runner/results_ed25519
+[ -f $K ] || ssh-keygen -q -t ed25519 -N '' -C a1-server -f $K
+ssh-keyscan -t ed25519 github.com 2>/dev/null > /etc/a1-runner/known_hosts
+clear
+echo "OEFFENTLICHER SCHLUESSEL (in 6er-Gruppen, ohne Leerzeichen zusammensetzen):"
+echo
+P=$(cut -d' ' -f2 $K.pub)
+echo "ssh-ed25519"
+echo "$P" | fold -w 6 | paste -sd' ' | fold -w 42
+echo
+echo "Laenge: ${#P}  Pruefsumme: $(echo -n "$P" | md5sum | cut -c1-8)"
