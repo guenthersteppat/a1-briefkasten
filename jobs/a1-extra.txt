@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Install/update A1 extra service (new UI, tracking, prefs, forum). Modes: apply|status|rollback|check
+set -u
+umask 022
+MODE=${1:-status}
+G=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main
+RUN=/run/a1-pilot-release; CADDY=$RUN/a1-pilot-web.service.caddy; PERSIST=/root/a1stage/a1-persist2.txt
+E=/etc/a1-extra; O=/opt/a1-extra; T=$(date +%s)
+fetch(){ curl -fsS -o "$2" "$G/$1?t=$T" || { echo "DL FAIL $1"; exit 2; }; }
+test_ep(){
+  for p in /x/api/me /x/api/tracking /x/api/owners /x/api/forum /; do
+    r=$(curl -s -o /tmp/xe.out -w '%{http_code} %{time_total}' --unix-socket /run/a1-extra/extra.sock -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://a1-analytik.sampower.de$p")
+    echo "X $p $r $(head -c 70 /tmp/xe.out | tr -d '\n')"
+  done
+  python3 -c "import json;d=json.load(open('/tmp/xe0.json'));p=d['proben'];print('tracking',len(p),'nachfassen',sum(x['nachfassen'] for x in p),'portal',sum(1 for x in p if x['portal']))" 2>/dev/null
+  rm -f /tmp/xe.out
+}
+case "$MODE" in
+ check) systemctl is-active a1-extra 2>/dev/null; ls -la $E 2>/dev/null ;;
+ apply)
+  mkdir -p $E/static $O /root/a1stage/extra-bak
+  cp -a $CADDY /root/a1stage/extra-bak/caddy; cp -a $PERSIST /root/a1stage/extra-bak/persist
+  fetch extra/a1_extra.py $O/a1_extra.py.new && python3 -m py_compile $O/a1_extra.py.new && mv $O/a1_extra.py.new $O/a1_extra.py
+  fetch extra/app.html $E/app.html
+  for f in logo.png favicon.ico icon-192.png icon-512.png apple-touch-icon.png manifest.webmanifest; do fetch extra/static/$f $E/static/$f; done
+  curl -fsS -o $E/static/meldekriterien.json "$G/extra/static/meldekriterien.json?t=$T" 2>/dev/null || echo '[]' > $E/static/meldekriterien.json
+  cp -a $RUN/code/A1_Analytik_Pilot_v3.html $E/classic.html
+  fetch data/tracking.json.p7m /tmp/tr.p7m
+  openssl cms -decrypt -inform PEM -in /tmp/tr.p7m -inkey /etc/a1-runner/server-dec.key -out $E/tracking.json || { echo DECRYPT FAIL; exit 2; }
+  rm -f /tmp/tr.p7m
+  chown -R root:a1pilot-socket $E; find $E -type d -exec chmod 750 {} +; find $E -type f -exec chmod 640 {} +; chmod 644 $O/a1_extra.py
+  cat > /etc/systemd/system/a1-extra.service <<'UNIT'
+[Unit]
+Description=A1 extra (UI, tracking, prefs, forum)
+After=network.target
+[Service]
+Type=simple
+DynamicUser=yes
+User=a1extra
+Group=a1pilot-socket
+SupplementaryGroups=a1pilot-data
+StateDirectory=a1-extra
+RuntimeDirectory=a1-extra
+RuntimeDirectoryMode=0750
+UMask=0007
+ExecStart=/usr/bin/python3 /opt/a1-extra/a1_extra.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=2
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadOnlyPaths=/var/lib/a1-pilot-data /etc/a1-extra
+RestrictAddressFamilies=AF_UNIX
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload; systemctl enable a1-extra >/dev/null 2>&1; systemctl restart a1-extra; sleep 3
+  systemctl is-active --quiet a1-extra || { echo "EXTRA NOT ACTIVE"; journalctl -u a1-extra -n 8 --no-pager -o cat; exit 2; }
+  python3 - "$CADDY" "$PERSIST" <<'PY'
+import sys
+live,pers=sys.argv[1],sys.argv[2]
+blk='        @a1extra path / /index.html /klassisch /x/*\n        handle @a1extra {\n            reverse_proxy unix//run/a1-extra/extra.sock\n        }\n'
+s=open(live).read(); t='        reverse_proxy unix//run/a1-pilot-sock/portal.sock {'
+if '@a1extra' not in s:
+    assert s.count(t)==1; s=s.replace(t,blk+t); open(live,'w').write(s)
+p=open(pers).read(); pt="'        reverse_proxy unix/'+sock+' {'"
+if '@a1extra' not in p:
+    assert p.count(pt)==1; p=p.replace(pt,"'"+blk.replace('\n','\\n')+"'+"+pt); open(pers,'w').write(p)
+print('caddy a1extra live',open(live).read().count('@a1extra'),'persist',open(pers).read().count('@a1extra'))
+PY
+  sed "s#/run/credentials/a1-pilot-web.service/cert#/etc/letsencrypt/live/a1-analytik.sampower.de/fullchain.pem#;s#/run/credentials/a1-pilot-web.service/key#/etc/letsencrypt/live/a1-analytik.sampower.de/privkey.pem#" $CADDY > /tmp/cv.caddy
+  if ! caddy validate --config /tmp/cv.caddy --adapter caddyfile >/tmp/cv.txt 2>&1; then echo CADDY INVALID; tail -2 /tmp/cv.txt; cp -a /root/a1stage/extra-bak/caddy $CADDY; cp -a /root/a1stage/extra-bak/persist $PERSIST; exit 2; fi
+  systemctl restart a1-pilot-web; sleep 3
+  systemctl is-active --quiet a1-pilot-web || { cp -a /root/a1stage/extra-bak/caddy $CADDY; cp -a /root/a1stage/extra-bak/persist $PERSIST; systemctl restart a1-pilot-web; echo "WEB FAILED -> rolled back"; exit 2; }
+  curl -s --unix-socket /run/a1-extra/extra.sock -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://a1-analytik.sampower.de/x/api/tracking -o /tmp/xe0.json
+  test_ep; rm -f /tmp/xe0.json
+  echo "EXTRA APPLY PASS" ;;
+ status) systemctl is-active a1-extra a1-pilot-web; curl -s --unix-socket /run/a1-extra/extra.sock -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://a1-analytik.sampower.de/x/api/tracking -o /tmp/xe0.json; test_ep; rm -f /tmp/xe0.json ;;
+ rollback) cp -a /root/a1stage/extra-bak/caddy $CADDY; cp -a /root/a1stage/extra-bak/persist $PERSIST; systemctl restart a1-pilot-web; echo "ROLLBACK (extra service left running, not routed)" ;;
+esac

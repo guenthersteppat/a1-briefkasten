@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111814">
+<title>A1 Analytik · SaMpower</title>
+<link rel="icon" href="/x/static/favicon.ico">
+<link rel="apple-touch-icon" href="/x/static/apple-touch-icon.png">
+<link rel="manifest" href="/x/static/manifest.webmanifest">
+<style>
+:root{--lime:#94c220;--lime2:#b6e04a;--ink:#111814;--ink2:#2a332e;--mut:#6b7570;--bg:#f3f5f1;--card:#fff;--line:#e4e8e2;--red:#e5484d;--yel:#f5b301;--grn:#2fa36b;--gry:#a8b0ab;--r:18px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:inherit}
+button{font:inherit;cursor:pointer}
+.top{position:sticky;top:0;z-index:20;background:var(--ink);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:12px}
+.top img{height:30px;filter:brightness(0) invert(1)}
+.top .who{flex:1;min-width:0}
+.top .who b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .who span{font-size:12px;color:var(--lime)}
+.ib{background:#ffffff14;border:0;color:#fff;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:18px;position:relative}
+.ib:active{transform:scale(.94)}
+.ib .dot{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--red);border:2px solid var(--ink)}
+.hero{background:linear-gradient(160deg,var(--ink) 0%,#1d2a22 70%);color:#fff;padding:6px 16px 22px}
+.hero h1{margin:6px 0 2px;font-size:24px;letter-spacing:-.02em}
+.hero p{margin:0;color:#c9d3cd;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.kpi{background:#ffffff10;border-radius:14px;padding:10px 8px;text-align:center;border:1px solid #ffffff14;cursor:pointer}
+.kpi.on{background:var(--lime);color:var(--ink);border-color:var(--lime)}
+.kpi b{display:block;font-size:22px;line-height:1.1}
+.kpi small{font-size:11px;opacity:.85}
+.wrap{max-width:980px;margin:0 auto;padding:12px 14px 90px}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 12px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 12px;font-size:13px;font-weight:600;color:var(--ink2)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:12px;padding:9px 11px;background:#fff;color:var(--ink);max-width:100%}
+.grow{flex:1;min-width:150px}
+.card{background:var(--card);border-radius:var(--r);padding:14px;margin-bottom:10px;box-shadow:0 1px 0 var(--line),0 6px 18px #11181408;border:1px solid #fff;transition:transform .15s}
+.card.click{cursor:pointer}.card.click:active{transform:scale(.99)}
+.row{display:flex;gap:10px;align-items:flex-start}
+.ttl{font-weight:700;font-size:15px}
+.sub{color:var(--mut);font-size:13px}
+.tag{display:inline-block;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:#eef3e6;color:#4a6b10;margin-right:4px}
+.tag.warn{background:#fff4d6;color:#8a6100}.tag.bad{background:#fde7e7;color:#a42126}.tag.ok{background:#e3f6ec;color:#1d6b46}
+.track{display:flex;align-items:center;margin:12px 2px 4px}
+.st{position:relative;flex:1;height:6px;background:var(--line)}
+.st:first-child{flex:0 0 0}
+.st.done{background:var(--lime)}
+.st i{position:absolute;right:-11px;top:-8px;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--line);display:grid;place-items:center;font-size:11px;font-style:normal;z-index:1}
+.st.done i{border-color:var(--lime);background:var(--lime);color:var(--ink)}
+.st.cur i{border-color:var(--lime);background:#fff;box-shadow:0 0 0 5px #94c22033;animation:pulse 1.6s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 9px #94c22011}}
+.labels{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mut);margin-top:8px}
+.labels span{flex:1;text-align:center}.labels span:first-child{text-align:left}.labels span:last-child{text-align:right}
+.msg{margin-top:8px;font-size:13px;color:var(--ink2)}
+.btn{border:0;border-radius:12px;padding:10px 14px;font-weight:700;background:var(--lime);color:var(--ink)}
+.btn.dark{background:var(--ink);color:#fff}.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink2)}
+.btn.sm{padding:7px 10px;font-size:13px}
+.call{background:var(--red);color:#fff}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
+.ampel{display:flex;gap:12px;align-items:center;padding:14px;border-radius:var(--r);color:#fff;margin-bottom:12px}
+.ampel .lights{display:flex;flex-direction:column;gap:5px;background:#0006;padding:7px;border-radius:14px}
+.ampel .l{width:18px;height:18px;border-radius:50%;background:#ffffff26}
+.ampel.rot{background:linear-gradient(135deg,#c62a2f,#e5484d)}.ampel.rot .l.r{background:#ffb3b5;box-shadow:0 0 12px #fff}
+.ampel.gelb{background:linear-gradient(135deg,#d99a00,#f5b301);color:#241b00}.ampel.gelb .l.y{background:#fff3c4;box-shadow:0 0 12px #fff}
+.ampel.gruen{background:linear-gradient(135deg,#1f8a57,#2fa36b)}.ampel.gruen .l.g{background:#c9f5df;box-shadow:0 0 12px #fff}
+.ampel.grau{background:linear-gradient(135deg,#6d7672,#8d9692)}
+.ampel b{font-size:18px;display:block}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+td.v{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
+.warns li{margin:6px 0}
+.nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:20}
+.nav a{text-decoration:none;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 10px;border-radius:12px}
+.nav a.on{color:var(--ink);background:#eef3e6}
+.nav a span{font-size:20px}
+.foot{text-align:center;color:var(--mut);font-size:12px;margin:24px 0}
+.foot a{color:var(--mut)}
+.sheet{position:fixed;inset:0;background:#0007;z-index:30;display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.sheet .in{background:#fff;width:100%;max-width:640px;border-radius:22px 22px 0 0;padding:18px;max-height:88vh;overflow:auto}
+.fld{margin:10px 0}.fld label{display:block;font-size:12px;font-weight:700;color:var(--mut);margin-bottom:4px}
+.fld input,.fld textarea,.fld select{width:100%}
+.prev{background:#f6f8f4;border:1px dashed var(--line);border-radius:12px;padding:10px;font-size:13px;white-space:pre-wrap}
+.post{border-left:3px solid var(--lime);padding:6px 10px;margin:10px 0}
+.post .sub{margin-bottom:4px}
+.toast{position:fixed;left:50%;bottom:86px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;opacity:0;transition:.25s;z-index:40}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.skel{height:92px;border-radius:var(--r);background:linear-gradient(90deg,#e9ede7 25%,#f4f6f2 50%,#e9ede7 75%);background-size:200% 100%;animation:sk 1.2s infinite;margin-bottom:10px}
+@keyframes sk{to{background-position:-200% 0}}
+@media(min-width:760px){.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid2 .card{margin:0}.kpis{max-width:620px}}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1310;--card:#161d19;--ink2:#d6ddd8;--line:#26302a;--mut:#8f9a94}html,body{color:#e9eee9}.chip,select,input,textarea,.btn.ghost{background:#161d19;color:#e9eee9}.nav{background:#121814}.nav a.on{background:#1f2a22;color:#fff}.sheet .in{background:#161d19}.prev{background:#0e1310}.tag{background:#22301b;color:#b6e04a}.card{border-color:#161d19}.st i{background:#161d19}.chip.on{background:var(--lime);color:#111}}
+</style>
+</head>
+<body>
+<div class="top">
+  <img src="/x/static/logo.png" alt="SaMpower">
+  <div class="who"><b id="hello">Hallo!</b><span id="role"></span></div>
+  <button class="ib" id="bSearch" title="Suche" style="display:none" onclick="go('#/suche')">🔎</button>
+  <button class="ib" title="Benachrichtigungen" onclick="go('#/benachrichtigungen')">🔔<i class="dot" id="bellDot" style="display:none"></i></button>
+  <button class="ib" id="bAdmin" title="Admin" style="display:none" onclick="location.href='/admin/zugaenge/'">🗝️</button>
+</div>
+<div id="view"></div>
+<nav class="nav">
+  <a href="#/" data-n="home"><span>📦</span>Meine Proben</a>
+  <a href="#/neu" data-n="neu"><span>✨</span>Neu da</a>
+  <a href="#/nachfassen" data-n="nachfassen"><span>📞</span>Nachfassen</a>
+  <a href="#/mehr" data-n="mehr"><span>☰</span>Mehr</a>
+</nav>
+<div class="sheet" id="sheet" onclick="if(event.target===this)closeSheet()"><div class="in" id="sheetIn"></div></div>
+<div class="toast" id="toast"></div>
+<script>
+const PHONE='+49 151 00000000'; // Guntis – wird im Admin-Bereich gepflegt
+const ST=['angemeldet','im Labor','in Analyse','Ergebnis da','im Portal'];
+const ICO=['📝','🧪','🔬','📊','✅'];
+let ME=null, TR=null, OWNERS=[], STATE={owner:'',sort:'eingang',q:'',tab:'unterwegs'}, CRIT=null;
+const $=s=>document.querySelector(s), V=()=>$('#view');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=d=>d?new Date(d+'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'}):'–';
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)};
+async function j(u,o){const r=await fetch(u,Object.assign({credentials:'same-origin'},o||{}));if(!r.ok)throw new Error(r.status);return r.json()}
+async function post(u,b){return j(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)})}
+function go(h){location.hash=h}
+function closeSheet(){$('#sheet').classList.remove('on')}
+function sheet(html){$('#sheetIn').innerHTML=html;$('#sheet').classList.add('on')}
+function trackBar(s){let h='<div class="track">';for(let i=0;i<5;i++){const done=i<s.stufe-1,cur=i===s.stufe-1;h+=`<div class="st ${done||cur?'done':''} ${cur&&s.stufe<5?'cur':''}"><i>${done||cur?ICO[i]:''}</i></div>`}return h+'</div><div class="labels">'+ST.map(x=>'<span>'+x+'</span>').join('')+'</div>'}
+function statusText(s){
+  if(s.stufe>=5)return `Ergebnis liegt seit ${fmt(s.berichtsdatum)} vor – fertig zum Ansehen.`;
+  if(s.stufe===4)return `Labor hat freigegeben (${esc(s.bericht||'')}). Kommt gleich ins Portal.`;
+  const wd=s.werktage??0;
+  if(s.nachfassen)return `⚠️ Seit ${wd} Werktagen beim Labor ohne Ergebnis – Nachfassen lohnt sich.`;
+  return (s.stufe===3?'Wird gerade analysiert':'Ist beim Labor eingegangen')+` · ${wd} Werktag${wd===1?'':'e'} unterwegs`+(s.soll?` · erwartet bis ${fmt(s.soll)}`:'');
+}
+function card(s){
+  const tags=[s.nachfassen?'<span class="tag bad">nachfassen</span>':'',s.stufe>=4?'<span class="tag ok">Ergebnis</span>':'',`<span class="tag">${esc(s.labor)}</span>`].join('');
+  const open=s.portal?`onclick="go('#/analyse/${encodeURIComponent(s.portal.id)}/${encodeURIComponent(s.portal.sample)}/${encodeURIComponent(s.portal.lab)}')"`:'';
+  return `<div class="card ${s.portal?'click':''}" ${open}>
+   <div class="row"><div style="flex:1;min-width:0"><div class="ttl">${esc(s.kunde_name||('Kunde '+(s.kunde||'?')))} <span class="sub">· ${esc(s.behaelter||'')}</span></div>
+   <div class="sub">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
+   ${trackBar(s)}<div class="msg">${statusText(s)}</div>
+   ${s.nachfassen?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a><span class="sub" style="align-self:center">Auftrag ${esc(s.auftrag||'')}</span></div>`:''}
+  </div>`;
+}
+function filtered(){
+  let p=TR.proben.slice();
+  if(STATE.q){const q=STATE.q.toLowerCase();p=p.filter(s=>[s.kunde,s.kunde_name,s.behaelter,s.probe,s.auftrag,s.betreuer].join(' ').toLowerCase().includes(q))}
+  const k=STATE.sort==='probenahme'?'probenahme':'eingang';
+  p.sort((a,b)=>(b[k]||'').localeCompare(a[k]||''));return p;
+}
+function counts(p){const c={unterwegs:0,neu:0,nachfassen:0,alle:p.length};const lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
+  p.forEach(s=>{if(s.stufe<4)c.unterwegs++;if(s.nachfassen)c.nachfassen++;if(s.stufe>=4&&(s.berichtsdatum||'')>=lim)c.neu++});return c}
+async function loadTracking(){TR=await j('/x/api/tracking'+(STATE.owner?'?owner='+encodeURIComponent(STATE.owner):''))}
+async function home(tab){
+  STATE.tab=tab||STATE.tab;
+  if(!TR){V().innerHTML='<div class="wrap"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';await loadTracking()}
+  const all=filtered(),c=counts(all),lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
+  let p=all;
+  if(STATE.tab==='unterwegs')p=all.filter(s=>s.stufe<4);
+  if(STATE.tab==='neu'){p=all.filter(s=>s.stufe>=4&&(s.berichtsdatum||'')>=lim);p.sort((a,b)=>(b.berichtsdatum||'').localeCompare(a.berichtsdatum||''))}
+  if(STATE.tab==='nachfassen')p=all.filter(s=>s.nachfassen);
+  const ownerSel=(ME.role==='a1-advisor')?'':`<select id="owner" onchange="STATE.owner=this.value;TR=null;home()"><option value="">Alle Betreuer</option>${OWNERS.map(o=>`<option value="${esc(o.id)}" ${o.id===STATE.owner?'selected':''}>${esc(o.label||o.id)}</option>`).join('')}</select>`;
+  const head={unterwegs:'Unterwegs zu dir',neu:'Frisch eingetroffen',nachfassen:'Hier lohnt ein Anruf',alle:'Alle Proben'}[STATE.tab];
+  V().innerHTML=`<div class="hero"><h1>${head}</h1><p>Wir behalten jede Probe für dich im Blick – vom Labor bis ins Portal.</p>
+   <div class="kpis">${[['unterwegs','unterwegs'],['neu','neu da'],['nachfassen','nachfassen'],['alle','gesamt']].map(([k,l])=>`<div class="kpi ${STATE.tab===k?'on':''}" onclick="home('${k}')"><b>${c[k]}</b><small>${l}</small></div>`).join('')}</div></div>
+   <div class="wrap"><div class="bar">${ownerSel}
+    <button class="chip ${STATE.sort==='eingang'?'on':''}" onclick="STATE.sort='eingang';home()">nach Abgabe</button>
+    <button class="chip ${STATE.sort==='probenahme'?'on':''}" onclick="STATE.sort='probenahme';home()">nach Probenahme</button>
+    <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
+    <div class="grid2">${p.slice(0,120).map(card).join('')||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}</div>
+    ${p.length>120?`<div class="foot">${p.length-120} weitere – nutze die Suche oben.</div>`:''}
+    <div class="foot">Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
+  nav(STATE.tab==='unterwegs'?'home':STATE.tab);
+}
+// ---- Ampel (Bettinas Meldekriterien) ----
+async function loadCrit(){if(CRIT!==null)return;try{CRIT=await j('/x/static/meldekriterien.json')}catch(e){CRIT=[]}}
+function num(v){if(v==null)return null;const s=String(v).replace(/\s/g,'').replace(/\.(?=\d{3}(\D|$))/g,'').replace(',','.');if(/^[<>]/.test(s))return null;const n=parseFloat(s);return isNaN(n)?null:n}
+function matchParam(c,r){const p=(r.parameter_raw||'').toLowerCase();return (c.match||[c.parameter]).some(m=>p.includes(String(m).toLowerCase()))}
+function evaluate(results){
+  const hits=[];if(!CRIT||!CRIT.length)return {state:'grau',hits,why:'Meldekriterien werden geladen bzw. noch nicht hinterlegt.'};
+  for(const c of CRIT){for(const r of results){if(!matchParam(c,r))continue;const v=num(r.raw);if(v==null)continue;let hit=false;
+    if(c.operator==='>')hit=v>c.wert;else if(c.operator==='>=')hit=v>=c.wert;else if(c.operator==='<')hit=v<c.wert;else if(c.operator==='<=')hit=v<=c.wert;else if(c.operator==='zwischen')hit=v>=c.wert&&v<=c.wert2;
+    if(hit)hits.push({c,r,v})}}
+  const red=hits.filter(h=>h.c.stufe==='rot'),yel=hits.filter(h=>h.c.stufe==='gelb');
+  return {state:red.length?'rot':yel.length?'gelb':'gruen',hits};
+}
+async function analyse(id,sample,lab){
+  V().innerHTML='<div class="wrap"><div class="skel"></div><div class="skel" style="height:300px"></div></div>';nav('');
+  let d;try{d=await j(`/api/detail?id=${encodeURIComponent(id)}&sample=${encodeURIComponent(sample)}&lab=${encodeURIComponent(lab)}`)}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Analyse nicht verfügbar ('+e.message+').</div></div>';return}
+  await loadCrit();const doc=d.document||{},res=d.results||[],ev=evaluate(res);
+  const label={rot:'Sofort melden',gelb:'Hinweis beachten',gruen:'Alles im Rahmen',grau:'Bewertung offen'}[ev.state];
+  const sub={rot:'Mindestens ein Sofortmeldekriterium ist erfüllt.',gelb:'Mindestens ein Hinweiskriterium ist erfüllt.',gruen:'Kein Melde- oder Hinweiskriterium erfüllt.',grau:ev.why||''}[ev.state];
+  const hitIdx=new Map(ev.hits.map(h=>[h.r,h.c.stufe]));
+  const q=`id=${encodeURIComponent(id)}&sample=${encodeURIComponent(sample)}&lab=${encodeURIComponent(lab)}`;
+  V().innerHTML=`<div class="wrap">
+   <button class="btn ghost sm" onclick="history.back()">← zurück</button>
+   <div style="margin:12px 0 10px"><div class="ttl" style="font-size:20px">${esc(doc.label||doc.customer_key)}</div><div class="sub">${esc(doc.customer_key)} · ${esc(doc.plant_label||'')} · ${esc(doc.point_label||'')} · Probe ${esc(doc.external_sample_id||'')} · Bericht ${esc(doc.source_report_no||'')} vom ${fmt(doc.report_date)}</div></div>
+   <div class="ampel ${ev.state}"><div class="lights"><div class="l r"></div><div class="l y"></div><div class="l g"></div></div><div><b>${label}</b>${esc(sub)}</div></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/api/export?${q}">📄 PDF-Bericht</a><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
+   <div class="card"><table><thead><tr><th>Parameter</th><th>Wert</th><th>Einheit</th><th>Bezug</th></tr></thead><tbody>
+   ${res.map(r=>{const s=hitIdx.get(r);return `<tr class="${s==='rot'?'hit-r':s==='gelb'?'hit-y':''}"><td>${esc(r.parameter_raw)}</td><td class="v">${esc(r.raw)}</td><td>${esc(r.unit_raw||'')}</td><td class="sub">${esc(r.basis||'')}</td></tr>`}).join('')}
+   </tbody></table></div>
+   <div class="card"><div class="ttl">Warnhinweise</div>${ev.hits.length?`<ul class="warns">${ev.hits.map(h=>`<li><span class="tag ${h.c.stufe==='rot'?'bad':'warn'}">${h.c.stufe==='rot'?'Sofortmeldung':'Hinweis'}</span> ${esc(h.c.text_original||h.c.parameter)} – gemessen <b>${esc(h.r.raw)} ${esc(h.r.unit_raw||'')}</b></li>`).join('')}</ul>`:`<p class="sub">${ev.state==='grau'?esc(ev.why):'Keine Auffälligkeiten nach den Meldekriterien.'}</p>`}
+   <p class="sub" style="margin-top:8px">Bewertung nach den Meldekriterien Fermenterproben (B. Frauz). Fachliche Freigabe bleibt beim Menschen.</p></div>
+   <div class="foot"><a href="/klassisch">Klassische Ansicht mit Verlauf</a></div></div>`;
+}
+function assignSheet(k){sheet(`<h3 style="margin-top:0">Kunde ${esc(k)} zuordnen</h3><p class="sub">Wem soll der Kunde zugeordnet werden? Guntis bekommt die Anfrage im Treffpunkt.</p>
+ <div class="fld"><label>Betreuer</label><select id="asTo">${OWNERS.map(o=>`<option>${esc(o.label||o.id)}</option>`).join('')}<option>anderer …</option></select></div>
+ <div class="fld"><label>Notiz</label><input id="asNote" placeholder="optional"></div>
+ <button class="btn" onclick="post('/x/api/forum/1/topic',{title:'Kunde ${esc(k)} zuordnen → '+document.getElementById('asTo').value,body:(document.getElementById('asNote').value||'Bitte zuordnen.')+' (aus der Analyse-Ansicht)'}).then(()=>{closeSheet();toast('Anfrage gesendet ✓')})">Anfrage senden</button>`)}
+// ---- Benachrichtigungen ----
+function notif(){
+  nav('mehr');const p=ME.prefs||{};const ev=p.ereignisse||['ergebnis','nachfassen'];
+  V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Benachrichtigungen</div>
+  <p class="sub">Stell dir deine Mail so ein, dass du sie sofort erkennst. Platzhalter: {kunde} {behaelter} {probe} {ampel} {datum}</p>
+  <div class="card">
+   <div class="fld"><label>Aktiv</label><select id="nAkt"><option value="1" ${p.aktiv!==false?'selected':''}>Ja, schick mir was</option><option value="0" ${p.aktiv===false?'selected':''}>Pause</option></select></div>
+   <div class="fld"><label>E-Mail</label><input id="nMail" type="email" value="${esc(p.email||'')}" placeholder="vorname.nachname@sam-power.de"></div>
+   <div class="fld"><label>Wann?</label>${[['eingang','Probe ist beim Labor eingegangen'],['ergebnis','Ergebnis ist da'],['rot','Ampel steht auf Rot'],['nachfassen','6 Werktage ohne Ergebnis']].map(([k,l])=>`<label style="display:flex;gap:8px;align-items:center;font-weight:500;color:inherit;margin:6px 0"><input type="checkbox" value="${k}" class="nEv" ${ev.includes(k)?'checked':''} style="width:auto">${l}</label>`).join('')}</div>
+   <div class="fld"><label>Betreff</label><input id="nBet" value="${esc(p.betreff||'🧪 {kunde} – {behaelter}: {ampel}')}" oninput="nPrev()"></div>
+   <div class="fld"><label>Text</label><textarea id="nTxt" rows="4" oninput="nPrev()">${esc(p.text||'Moin! Für {kunde} ({behaelter}, Probe {probe}) gibt es Neuigkeiten vom {datum}. Ampel: {ampel}.')}</textarea></div>
+   <div class="fld"><label>So sieht deine Mail aus</label><div class="prev" id="nPrev"></div></div>
+   <button class="btn" onclick="nSave()">Speichern</button> <span class="sub">Versand startet, sobald das Analytik-Postfach angebunden ist.</span>
+  </div></div>`;nPrev();
+}
+function fill(t){return t.replace(/\{kunde\}/g,'Biogas Musterhof').replace(/\{behaelter\}/g,'Fermenter 1').replace(/\{probe\}/g,'26-160239-25').replace(/\{ampel\}/g,'🟡 Hinweis').replace(/\{datum\}/g,new Date().toLocaleDateString('de-DE'))}
+function nPrev(){$('#nPrev').textContent='Betreff: '+fill($('#nBet').value)+'\n\n'+fill($('#nTxt').value)}
+async function nSave(){const b={aktiv:$('#nAkt').value==='1',email:$('#nMail').value,betreff:$('#nBet').value,text:$('#nTxt').value,ereignisse:[...document.querySelectorAll('.nEv:checked')].map(x=>x.value)};await post('/x/api/prefs',b);ME.prefs=b;toast('Gespeichert ✓')}
+// ---- Suche ----
+async function suche(){
+  nav('');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Suche</div><div class="bar"><input class="grow" id="sq" placeholder="Kunde, Kundennummer, Berichtsnummer, Probe …" autofocus><select id="sl"><option>ALS</option><option>K&W</option></select><button class="btn" onclick="doSearch()">Suchen</button></div><div id="sr"></div></div>`;
+  $('#sq').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});$('#sq').focus();
+}
+async function doSearch(){const q=$('#sq').value.trim(),lab=$('#sl').value;$('#sr').innerHTML='<div class="skel"></div>';
+  try{const r=await j(`/api/search?lab=${encodeURIComponent(lab)}&q=${encodeURIComponent(q)}`);
+   $('#sr').innerHTML=r.length?r.map(x=>`<div class="card click" onclick="go('#/analyse/${encodeURIComponent(x.source_id)}/${encodeURIComponent(x.sample_id)}/${encodeURIComponent(x.laboratory)}')"><div class="ttl">${esc(x.label||x.customer_key)} <span class="sub">· ${esc(x.plant_label||'')} · ${esc(x.point_label||'')}</span></div><div class="sub">${esc(x.customer_key)} · Bericht ${esc(x.source_report_no||'')} · ${fmt(x.report_date)} · Probe ${esc(x.external_sample_id||'')}${x.owner_label?' · '+esc(x.owner_label):''}</div></div>`).join(''):'<div class="empty">Keine Treffer.</div>'}
+  catch(e){$('#sr').innerHTML='<div class="empty">Suche nicht möglich ('+e.message+').</div>'}}
+// ---- Treffpunkt (Forum) ----
+async function treff(){nav('mehr');const f=await j('/x/api/forum');
+  V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Treffpunkt</div><p class="sub">Austausch unter Kollegen. Ganz klassisch: Foren, Themen, Antworten.</p>
+  ${f.map(x=>`<div class="card click" onclick="go('#/forum/${x.id}')"><div class="ttl">${esc(x.title)}</div><div class="sub">${esc(x.descr||'')} · ${x.topics} Themen</div></div>`).join('')}
+  <button class="btn ghost" onclick="newForum()">+ Forum anlegen</button></div>`}
+function newForum(){sheet(`<h3 style="margin-top:0">Neues Forum</h3><div class="fld"><label>Titel</label><input id="fT"></div><div class="fld"><label>Beschreibung</label><input id="fD"></div><button class="btn" id="fGo">Anlegen</button>`);$('#fGo').onclick=()=>post('/x/api/forum',{title:$('#fT').value,descr:$('#fD').value}).then(()=>{closeSheet();treff()})}
+async function forum(id){nav('mehr');const d=await j('/x/api/forum/'+id);
+  V().innerHTML=`<div class="wrap"><button class="btn ghost sm" onclick="go('#/treffpunkt')">← Treffpunkt</button><div class="ttl" style="font-size:20px;margin:10px 0 2px">${esc(d.forum.title)}</div><p class="sub">${esc(d.forum.descr||'')}</p>
+  ${d.topics.map(t=>`<div class="card click" onclick="go('#/thema/${t.id}')"><div class="ttl">${esc(t.title)}</div><div class="sub">${esc(t.created_by)} · ${t.posts} Beiträge · zuletzt ${new Date(t.last||t.created).toLocaleString('de-DE')}</div></div>`).join('')||'<div class="empty">Noch keine Themen – fang an!</div>'}
+  <div class="card"><div class="fld"><label>Neues Thema</label><input id="tT" placeholder="Titel"></div><div class="fld"><textarea id="tB" rows="3" placeholder="Was möchtest du teilen?"></textarea></div><button class="btn" onclick="post('/x/api/forum/${id}/topic',{title:tT.value,body:tB.value}).then(r=>go('#/thema/'+r.id))">Thema erstellen</button></div></div>`}
+async function thema(id){nav('mehr');const d=await j('/x/api/topic/'+id);
+  V().innerHTML=`<div class="wrap"><button class="btn ghost sm" onclick="go('#/forum/${d.topic.forum_id}')">← zurück</button><div class="ttl" style="font-size:20px;margin:10px 0">${esc(d.topic.title)}</div>
+  <div class="card">${d.posts.map(p=>`<div class="post"><div class="sub"><b>${esc(p.created_by)}</b> · ${new Date(p.created).toLocaleString('de-DE')}</div>${esc(p.body).replace(/\n/g,'<br>')}</div>`).join('')}</div>
+  <div class="card"><div class="fld"><textarea id="rB" rows="3" placeholder="Antworten …"></textarea></div><button class="btn" onclick="post('/x/api/topic/${id}/reply',{body:rB.value}).then(()=>thema(${id}))">Antworten</button></div></div>`}
+// ---- Mehr ----
+function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
+  ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
+  <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
+  <div class="card click" onclick="home('alle');go('#/')"><div class="ttl">📦 Alle Proben</div><div class="sub">Komplette Liste inklusive erledigter</div></div>
+  <div class="card click" onclick="location.href='/klassisch'"><div class="ttl">📈 Klassische Ansicht</div><div class="sub">Kunde → Anlage → Probenahmestelle, Verlauf und Trends</div></div>
+  ${ME.role==='a1-admin'?`<div class="card click" onclick="location.href='/admin/zugaenge/'"><div class="ttl">🗝️ Zugänge verteilen</div><div class="sub">Nur für dich sichtbar</div></div>`:''}
+  <div class="foot">A1 Analytik · SaMpower · Version 1.0 · <a href="#/treffpunkt">Treffpunkt</a></div></div>`}
+function nav(n){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===n))}
+async function route(){
+  const h=location.hash||'#/';const m=h.match(/^#\/analyse\/([^/]+)\/([^/]+)\/([^/]+)/);
+  closeSheet();window.scrollTo(0,0);
+  try{
+   if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
+   if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
+   if(h==='#/benachrichtigungen')return notif();if(h==='#/suche')return suche();
+   if(h==='#/treffpunkt')return treff();if(h==='#/mehr')return mehr();
+   let f=h.match(/^#\/forum\/(\d+)/);if(f)return forum(f[1]);f=h.match(/^#\/thema\/(\d+)/);if(f)return thema(f[1]);
+   return home('unterwegs');
+  }catch(e){V().innerHTML='<div class="wrap"><div class="empty">Da hakt was ('+esc(e.message)+'). Bitte neu laden.</div></div>'}
+}
+(async function init(){
+  try{ME=await j('/x/api/me')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Bitte neu anmelden.</div></div>';return}
+  const name=ME.user.split('.')[0];$('#hello').textContent='Hallo '+name.charAt(0).toUpperCase()+name.slice(1)+'!';
+  $('#role').textContent={'a1-admin':'Admin','a1-management':'Generalnutzer','a1-advisor':'Betreuer'}[ME.role]||ME.role;
+  if(ME.search)$('#bSearch').style.display='';if(ME.role==='a1-admin')$('#bAdmin').style.display='';
+  if(!(ME.prefs&&ME.prefs.email))$('#bellDot').style.display='';
+  try{OWNERS=await j('/x/api/owners')}catch(e){}
+  if(ME.prefs&&ME.prefs.betreuer_id)STATE.owner=ME.prefs.betreuer_id;
+  window.addEventListener('hashchange',route);route();
+})();
+</script>
+</body>
+</html>

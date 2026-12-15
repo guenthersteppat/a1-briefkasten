@@ -1,0 +1,213 @@
+"""A1 extra service: tracking, notification prefs, forum, new UI shell.
+Runs behind Caddy forward_auth (Authelia). Trusts only Remote-User / Remote-Groups set by Caddy.
+Writable state: /var/lib/a1-extra/extra.sqlite. Read-only: approved.sqlite, /etc/a1-extra/*.
+"""
+import json, os, re, socket, socketserver, sqlite3, sys, datetime, html
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse, parse_qs
+
+HOST = 'a1-analytik.sampower.de'
+APPROVED = '/var/lib/a1-pilot-data/approved.sqlite'
+STATE = Path(os.environ.get('STATE_DIRECTORY', '/var/lib/a1-extra'))
+ETC = Path('/etc/a1-extra')
+SOCK = '/run/a1-extra/extra.sock'
+ROLES = ('a1-admin', 'a1-management', 'a1-advisor', 'a1-qm', 'a1-pilot-reader')
+HOLIDAYS = {'2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01'}
+
+def db():
+    c = sqlite3.connect(STATE / 'extra.sqlite', timeout=10)
+    c.row_factory = sqlite3.Row
+    c.executescript('''
+    CREATE TABLE IF NOT EXISTS prefs(user TEXT PRIMARY KEY, data TEXT NOT NULL, updated TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS forum(id INTEGER PRIMARY KEY, title TEXT NOT NULL, descr TEXT, created_by TEXT, created TEXT);
+    CREATE TABLE IF NOT EXISTS topic(id INTEGER PRIMARY KEY, forum_id INTEGER NOT NULL, title TEXT NOT NULL, created_by TEXT, created TEXT, last TEXT);
+    CREATE TABLE IF NOT EXISTS post(id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL, body TEXT NOT NULL, created_by TEXT, created TEXT);
+    CREATE TABLE IF NOT EXISTS handed(user TEXT PRIMARY KEY, by TEXT, at TEXT);
+    ''')
+    if c.execute('select count(*) from forum').fetchone()[0] == 0:
+        now = datetime.datetime.now().isoformat(timespec='seconds')
+        c.execute("insert into forum(title,descr,created_by,created) values(?,?,?,?)", ('Allgemein', 'Austausch rund um Analysen, Kunden und das Portal', 'guntis', now))
+        c.execute("insert into forum(title,descr,created_by,created) values(?,?,?,?)", ('Ideen fürs Portal', 'Was fehlt dir? Was nervt? Was wäre cool?', 'guntis', now))
+        c.commit()
+    return c
+
+def ro_approved():
+    c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True, timeout=10)
+    c.row_factory = sqlite3.Row
+    return c
+
+def workdays_since(d):
+    try:
+        start = datetime.date.fromisoformat(d)
+    except Exception:
+        return None
+    today = datetime.date.today(); n = 0; x = start
+    while x < today:
+        x += datetime.timedelta(days=1)
+        if x.weekday() < 5 and x.isoformat() not in HOLIDAYS:
+            n += 1
+    return n
+
+_track_cache = {'mtime': None, 'data': None}
+def tracking_data():
+    p = ETC / 'tracking.json'
+    try:
+        m = p.stat().st_mtime
+    except OSError:
+        return {'proben': [], 'quelle': 'keine Daten'}
+    if _track_cache['mtime'] != m:
+        _track_cache['data'] = json.loads(p.read_text(encoding='utf-8'))
+        _track_cache['mtime'] = m
+    return _track_cache['data']
+
+def owner_maps():
+    c = ro_approved()
+    try:
+        own = {r['customer_key']: (r['owner_id'], r['owner_label']) for r in c.execute('select customer_key,owner_id,owner_label from pilot_customer_owner')}
+        lab = {r['customer_key']: r['label'] for r in c.execute('select customer_key,label from customer')}
+        elig = {}
+        for r in c.execute('select external_sample_id,source_id,sample_id,laboratory from pilot_eligible_sample'):
+            elig[r['external_sample_id']] = (r['source_id'], r['sample_id'], r['laboratory'])
+        owners = sorted({(r['owner_id'], r['owner_label']) for r in c.execute('select distinct owner_id,owner_label from pilot_customer_owner')}, key=lambda x: x[1] or '')
+    finally:
+        c.close()
+    return own, lab, elig, owners
+
+def build_tracking(owner_filter):
+    t = tracking_data(); own, lab, elig, _ = owner_maps(); out = []
+    for s in t.get('proben', []):
+        k = s.get('kunde'); o = own.get(k, (None, None))
+        if owner_filter and o[0] != owner_filter:
+            continue
+        st = s.get('status'); e = elig.get(s.get('probe'))
+        if e: stage = 5
+        elif st == 'freigegeben': stage = 4
+        elif st == 'in Bearbeitung': stage = 3
+        else: stage = 2
+        wd = workdays_since(s.get('eingang')) if stage < 4 else None
+        out.append({**s, 'kunde_name': lab.get(k), 'betreuer_id': o[0], 'betreuer': o[1], 'stufe': stage,
+                    'werktage': wd, 'nachfassen': bool(wd is not None and wd > 6),
+                    'portal': {'id': e[0], 'sample': e[1], 'lab': e[2]} if e else None})
+    return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out}
+
+APP_HTML = ETC / 'app.html'
+CLASSIC_HTML = ETC / 'classic.html'
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, code, body=b'', ctype='application/json; charset=utf-8'):
+        if isinstance(body, (dict, list)): body = json.dumps(body, ensure_ascii=False).encode()
+        elif isinstance(body, str): body = body.encode()
+        self.send_response(code)
+        self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'private, no-store'); self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(body)
+    def ident(self):
+        u = self.headers.get_all('Remote-User') or []; g = self.headers.get_all('Remote-Groups') or []
+        if len(u) != 1 or not re.fullmatch(r'[A-Za-z0-9._@-]{1,128}', u[0]): return None
+        groups = [x.strip() for x in (g[0] if g else '').split(',')]
+        roles = [x for x in groups if x in ROLES]
+        return {'user': u[0], 'role': roles[0] if roles else 'a1-pilot-reader'}
+    def body_json(self):
+        n = int(self.headers.get('Content-Length') or 0)
+        if n > 200000: raise ValueError('too large')
+        return json.loads(self.rfile.read(n) or b'{}')
+    def do_HEAD(self): self.do_GET()
+    def do_GET(self):
+        me = self.ident()
+        if not me: return self.send(403, {'error': 'forbidden'})
+        u = urlparse(self.path); q = parse_qs(u.query); p = u.path
+        g = lambda k: (q.get(k, [''])[0] or '')[:200]
+        try:
+            if p in ('/', '/index.html'):
+                return self.send(200, APP_HTML.read_bytes(), 'text/html; charset=utf-8')
+            if p == '/klassisch':
+                return self.send(200, CLASSIC_HTML.read_bytes(), 'text/html; charset=utf-8')
+            if p.startswith('/x/static/'):
+                name = p.rsplit('/', 1)[-1]
+                f = ETC / 'static' / name
+                if re.fullmatch(r'[A-Za-z0-9._-]+', name) and f.is_file():
+                    ct = {'png': 'image/png', 'svg': 'image/svg+xml', 'ico': 'image/x-icon', 'css': 'text/css', 'js': 'text/javascript', 'webmanifest': 'application/manifest+json', 'json': 'application/json'}.get(name.rsplit('.', 1)[-1], 'application/octet-stream')
+                    return self.send(200, f.read_bytes(), ct)
+                return self.send(404, {'error': 'not found'})
+            if p == '/x/api/me':
+                c = db(); pr = c.execute('select data from prefs where user=?', (me['user'],)).fetchone()
+                prefs = json.loads(pr['data']) if pr else {}
+                return self.send(200, {**me, 'prefs': prefs, 'search': me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn')})
+            if p == '/x/api/owners':
+                return self.send(200, [{'id': a, 'label': b} for a, b in owner_maps()[3]])
+            if p == '/x/api/tracking':
+                return self.send(200, build_tracking(g('owner')))
+            if p == '/x/api/forum':
+                c = db()
+                fs = [dict(r) for r in c.execute('select f.*, (select count(*) from topic t where t.forum_id=f.id) topics from forum f order by f.id')]
+                return self.send(200, fs)
+            m = re.fullmatch(r'/x/api/forum/(\d+)', p)
+            if m:
+                c = db(); f = c.execute('select * from forum where id=?', (int(m.group(1)),)).fetchone()
+                if not f: return self.send(404, {'error': 'not found'})
+                ts = [dict(r) for r in c.execute('select t.*, (select count(*) from post p where p.topic_id=t.id) posts from topic t where forum_id=? order by coalesce(last,created) desc', (f['id'],))]
+                return self.send(200, {'forum': dict(f), 'topics': ts})
+            m = re.fullmatch(r'/x/api/topic/(\d+)', p)
+            if m:
+                c = db(); t = c.execute('select * from topic where id=?', (int(m.group(1)),)).fetchone()
+                if not t: return self.send(404, {'error': 'not found'})
+                ps = [dict(r) for r in c.execute('select * from post where topic_id=? order by id', (t['id'],))]
+                return self.send(200, {'topic': dict(t), 'posts': ps})
+            if p == '/x/api/handed' and me['role'] == 'a1-admin':
+                c = db(); return self.send(200, {r['user']: r['at'] for r in c.execute('select * from handed')})
+            return self.send(404, {'error': 'not found'})
+        except Exception as e:
+            return self.send(500, {'error': type(e).__name__})
+    def do_POST(self):
+        me = self.ident()
+        if not me: return self.send(403, {'error': 'forbidden'})
+        if self.headers.get('Origin') not in (None, 'https://' + HOST) or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            return self.send(403, {'error': 'origin'})
+        p = urlparse(self.path).path; now = datetime.datetime.now().isoformat(timespec='seconds')
+        try:
+            b = self.body_json(); c = db()
+            if p == '/x/api/prefs':
+                allowed = {k: b.get(k) for k in ('email', 'betreff', 'text', 'ereignisse', 'aktiv', 'betreuer_id', 'kanal', 'sortierung', 'theme')}
+                c.execute('insert into prefs(user,data,updated) values(?,?,?) on conflict(user) do update set data=excluded.data,updated=excluded.updated', (me['user'], json.dumps(allowed, ensure_ascii=False), now))
+                c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/forum':
+                t = str(b.get('title', '')).strip()[:120]
+                if not t: return self.send(400, {'error': 'title'})
+                c.execute('insert into forum(title,descr,created_by,created) values(?,?,?,?)', (t, str(b.get('descr', ''))[:300], me['user'], now)); c.commit()
+                return self.send(200, {'ok': True})
+            m = re.fullmatch(r'/x/api/forum/(\d+)/topic', p)
+            if m:
+                t = str(b.get('title', '')).strip()[:160]; body = str(b.get('body', '')).strip()[:8000]
+                if not t or not body: return self.send(400, {'error': 'input'})
+                cur = c.execute('insert into topic(forum_id,title,created_by,created,last) values(?,?,?,?,?)', (int(m.group(1)), t, me['user'], now, now))
+                c.execute('insert into post(topic_id,body,created_by,created) values(?,?,?,?)', (cur.lastrowid, body, me['user'], now)); c.commit()
+                return self.send(200, {'ok': True, 'id': cur.lastrowid})
+            m = re.fullmatch(r'/x/api/topic/(\d+)/reply', p)
+            if m:
+                body = str(b.get('body', '')).strip()[:8000]
+                if not body: return self.send(400, {'error': 'input'})
+                c.execute('insert into post(topic_id,body,created_by,created) values(?,?,?,?)', (int(m.group(1)), body, me['user'], now))
+                c.execute('update topic set last=? where id=?', (now, int(m.group(1)))); c.commit()
+                return self.send(200, {'ok': True})
+            if p == '/x/api/handed' and me['role'] == 'a1-admin':
+                user = str(b.get('user', ''))[:128]
+                if b.get('done'): c.execute('insert or replace into handed(user,by,at) values(?,?,?)', (user, me['user'], now))
+                else: c.execute('delete from handed where user=?', (user,))
+                c.commit(); return self.send(200, {'ok': True})
+            return self.send(404, {'error': 'not found'})
+        except Exception as e:
+            return self.send(400, {'error': type(e).__name__})
+
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+if __name__ == '__main__':
+    try: os.unlink(SOCK)
+    except FileNotFoundError: pass
+    srv = S(SOCK, H)
+    os.chmod(SOCK, 0o660)
+    db().close()
+    srv.serve_forever()
