@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+python3 - <<'PY'
+import sqlite3,json
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+for r in c.execute('select owner_id,owner_label,count(*) from pilot_customer_owner group by owner_id,owner_label order by 3 desc'): print('OWNER',r)
+print('customers without owner',c.execute('select count(*) from customer where customer_key not in (select customer_key from pilot_customer_owner)').fetchone()[0])
+print('eligible with owner',c.execute('select count(*) from pilot_eligible_sample where owner_id is not null').fetchone()[0])
+print('report dates',c.execute('select min(report_date),max(report_date) from pilot_eligible_sample').fetchone())
+u=json.load(open('/etc/a1-authelia/users.json'))['users']
+print('USERS',sorted(u))
+PY
