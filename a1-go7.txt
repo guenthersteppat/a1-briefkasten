@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+cd /root/a1stage || exit 2
+curl -fsS -o a1-b5.tgz https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main/a1-b5.tgz || { echo DL FAIL; exit 2; }
+tar xzf a1-b5.tgz && chmod 600 a1-runner3.txt
+echo "== install"; bash a1-runner3.txt install 2>&1 | tail -2
+echo "== self-test"; bash a1-runner3.txt self-test 2>&1 | tail -1
+echo "== run-once"; bash a1-runner3.txt run-once 2>&1 | tail -3
+echo "== status"; bash a1-runner3.txt status 2>&1 | tail -2
+echo GO7-DONE
