@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+echo "PING OK $(date -Is)"
+systemctl is-active a1-pilot-app a1-pilot-web a1-authelia a1-runner.timer | tr '\n' ' '; echo
+systemctl cat a1-pilot-app 2>/dev/null | grep -E '^(ExecStart|WorkingDirectory|Environment)=' | sed -E 's/(PASS|SECRET|KEY|TOKEN)[^ ]*/[x]/g' | head -8
+ls -d /run/a1pilot-release /var/lib/a1-pilot* /opt/a1* /srv/a1* 2>/dev/null | head
+df -h / | tail -1; free -m | sed -n 2p
