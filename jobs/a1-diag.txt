@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A1 diag: structure only. Full report encrypted (CMS, Claude cert) and posted as ntfy attachment.
+set -u
+T=https://ntfy.sh/a1rf0f7814b6b58a9418c2e8c60
+CERT_URL=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main/lib/claude-dec.crt
+W=$(mktemp -d); R=$W/report.txt
+curl -fsS -o $W/c.crt "$CERT_URL?t=$(date +%s)" || { echo CERT FAIL; exit 2; }
+{
+echo "## units"; for u in a1-pilot-app a1-pilot-web a1-pilot-prepare a1-authelia; do echo "--- $u"; systemctl cat $u 2>/dev/null | grep -vE '^\s*#' | sed -E 's/((PASS|SECRET|KEY|TOKEN)[A-Z_]*=)[^ ]*/\1[x]/g'; done
+echo "## code tree"; find /srv/a1code -maxdepth 3 -type f -printf '%s %p\n' 2>/dev/null | sort -k2 | head -300
+echo "## sha"; find /srv/a1code -maxdepth 3 -type f \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' \) -exec sha256sum {} \; 2>/dev/null | head -200
+echo "## data"; find /var/lib/a1-pilot-data /srv/a1drop -maxdepth 2 -printf '%y %s %p\n' 2>/dev/null | head -200
+echo "## sqlite"; for db in $(find /var/lib/a1-pilot-data /srv/a1code /srv/a1drop -maxdepth 3 \( -name '*.sqlite' -o -name '*.db' -o -name '*.sqlite3' \) 2>/dev/null); do echo "--- $db"; python3 - "$db" <<'PY'
+import sqlite3,sys
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+for (n,) in c.execute("select name from sqlite_master where type='table'"):
+  try: k=c.execute(f'select count(*) from "{n}"').fetchone()[0]
+  except Exception as e: k='ERR'
+  cols=[r[1] for r in c.execute(f'pragma table_info("{n}")')]
+  print(n,k,','.join(cols)[:300])
+for (n,s) in c.execute("select name,sql from sqlite_master where type='index'"): print('IDX',n)
+PY
+done
+echo "## caddy"; ls -la /run/a1pilot-* /etc/caddy 2>/dev/null; find / -maxdepth 4 -name '*.caddy' -o -maxdepth 4 -name 'Caddyfile*' 2>/dev/null | grep -v proc | head
+for f in $(find /run /var/lib /etc -maxdepth 3 \( -name '*.caddy' -o -name 'Caddyfile*' \) 2>/dev/null | head -5); do echo "--- $f"; sed -E 's/(secret|token|key)[^ ]*/[x]/Ig' $f | head -80; done
+echo "## socket"; ls -la /run/a1-pilot-sock 2>/dev/null
+echo "## timing"
+SOCK=$(systemctl cat a1-pilot-app | grep -oE '/run/[^ ]*\.sock' | head -1)
+for p in / /api/session /api/stats /api/customers /api/dashboard /api/search; do
+  t=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --unix-socket "$SOCK" -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' -H 'Remote-Name: Guntis' -H 'Remote-Email: guntis@pilot.invalid' "http://a1-analytik.sampower.de$p" --max-time 120); echo "$p $t"
+done
+echo "## routes"; grep -rhoE "['\"]/(api|admin)/[a-zA-Z0-9_/-]+" /srv/a1code 2>/dev/null | sort -u | head -80
+echo "## authelia users"; python3 -c "import json;d=json.load(open('/etc/a1-authelia/users.json'));u=d.get('users',d);print({k:(v.get('groups'),v.get('disabled')) for k,v in u.items()})" 2>/dev/null
+echo "## mem"; free -m; nproc; uptime
+} > $R 2>&1
+openssl cms -encrypt -binary -aes256 -in $R -out $W/r.p7m $W/c.crt
+curl -s -T $W/r.p7m -H "Filename: diag.p7m" -H "Title: A1 diag attachment" "$T" >/dev/null && echo "ATTACH OK $(wc -c < $W/r.p7m)"
+echo "SUMMARY"; grep -A8 '^## timing' $R | tail -7
+grep -c . $R | sed 's/^/report lines /'
+rm -rf $W
