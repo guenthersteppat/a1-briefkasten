@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# A1 diag: structure only. Full report encrypted (CMS, Claude cert) and posted as ntfy attachment.
+# A1 diag: structure only; runner encrypts full output into private results repo.
 set -u
-T=https://ntfy.sh/a1rf0f7814b6b58a9418c2e8c60
-CERT_URL=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main/lib/claude-dec.crt
 W=$(mktemp -d); R=$W/report.txt
-curl -fsS -o $W/c.crt "$CERT_URL?t=$(date +%s)" || { echo CERT FAIL; exit 2; }
 {
 echo "## units"; for u in a1-pilot-app a1-pilot-web a1-pilot-prepare a1-authelia; do echo "--- $u"; systemctl cat $u 2>/dev/null | grep -vE '^\s*#' | sed -E 's/((PASS|SECRET|KEY|TOKEN)[A-Z_]*=)[^ ]*/\1[x]/g'; done
 echo "## code tree"; find /srv/a1code -maxdepth 3 -type f -printf '%s %p\n' 2>/dev/null | sort -k2 | head -300
@@ -33,8 +30,5 @@ echo "## routes"; grep -rhoE "['\"]/(api|admin)/[a-zA-Z0-9_/-]+" /srv/a1code 2>/
 echo "## authelia users"; python3 -c "import json;d=json.load(open('/etc/a1-authelia/users.json'));u=d.get('users',d);print({k:(v.get('groups'),v.get('disabled')) for k,v in u.items()})" 2>/dev/null
 echo "## mem"; free -m; nproc; uptime
 } > $R 2>&1
-openssl cms -encrypt -binary -aes256 -in $R -out $W/r.p7m $W/c.crt
-curl -s -T $W/r.p7m -H "Filename: diag.p7m" -H "Title: A1 diag attachment" "$T" >/dev/null && echo "ATTACH OK $(wc -c < $W/r.p7m)"
-echo "SUMMARY"; grep -A8 '^## timing' $R | tail -7
-grep -c . $R | sed 's/^/report lines /'
+cat $R
 rm -rf $W
