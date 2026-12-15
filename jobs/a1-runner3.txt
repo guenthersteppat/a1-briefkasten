@@ -11,7 +11,7 @@ import os,sys,time,json,base64,hashlib,urllib.request,re,stat,subprocess,tempfil
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 MODE=sys.argv[1]
 ST=pathlib.Path('/root/a1stage'); PUB=pathlib.Path('/etc/a1-runner/public.key')
-BASE='https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main/jobs/'
+BASE='https://api.github.com/repos/guenthersteppat/a1-briefkasten/contents/jobs/'
 RES=pathlib.Path('/var/lib/a1-runner/results-repo')
 CERT='''-----BEGIN CERTIFICATE-----
 MIIEETCCAnmgAwIBAgIUGVoisgD53MVDQ4WB5sJjYhyQrWwwDQYJKoZIhvcNAQEL
@@ -58,7 +58,7 @@ def atomic(p,b,mode=0o600):
 def safeid(x): return isinstance(x,str) and re.fullmatch(r'[A-Za-z0-9_-]{8,80}',x)
 def fetch(name,limit=4*1024*1024):
  if not isinstance(name,str) or not re.fullmatch(r'a1-[A-Za-z0-9_.-]{1,100}\.txt',name): fail('invalid script filename')
- req=urllib.request.Request(BASE+name+'?t='+str(int(time.time())),headers={'User-Agent':'A1-Runner/3.0','Cache-Control':'no-cache'})
+ req=urllib.request.Request(BASE+name+'?ref=main',headers={'User-Agent':'A1-Runner/4.0','Accept':'application/vnd.github.raw'})
  with urllib.request.urlopen(req,timeout=30) as r:
   if r.geturl().split('?')[0] != BASE+name: fail('redirect refused')
   b=r.read(limit+1)
@@ -147,7 +147,7 @@ def main():
   print('latest='+str(LATEST)+' exists='+str(LATEST.exists()));return
  STATE.mkdir(parents=True,exist_ok=True,mode=0o700);os.chmod(STATE,0o700);SEEN.mkdir(exist_ok=True,mode=0o700);os.chmod(SEEN,0o700)
  try:
-  req=urllib.request.Request(BASE+'queue.json?t='+str(int(time.time())),headers={'User-Agent':'A1-Runner/3.0','Cache-Control':'no-cache'})
+  req=urllib.request.Request(BASE+'queue.json?ref=main',headers={'User-Agent':'A1-Runner/4.0','Accept':'application/vnd.github.raw'})
   with urllib.request.urlopen(req,timeout=15) as r:q=verify(json.loads(r.read(65537)))
  except Exception as e: print('QUEUE_UNAVAILABLE '+type(e).__name__);return
  jobs=q.get('jobs') if isinstance(q,dict) else None
@@ -157,7 +157,7 @@ def main():
   if not safeid(jid): fail('bad queue id')
   if (SEEN/(jid+'.done')).exists():continue
   try:
-   req=urllib.request.Request(BASE+'job-'+jid+'.json?t='+str(int(time.time())),headers={'User-Agent':'A1-Runner/3.0','Cache-Control':'no-cache'})
+   req=urllib.request.Request(BASE+'job-'+jid+'.json?ref=main',headers={'User-Agent':'A1-Runner/4.0','Accept':'application/vnd.github.raw'})
    with urllib.request.urlopen(req,timeout=20) as r: payload=verify(json.loads(r.read(131073)))
    if payload.get('id')!=jid:fail('queue/job id mismatch')
    code,lines,full=execute(payload); status='PASS' if code==0 else 'FAIL'

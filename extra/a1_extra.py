@@ -84,6 +84,7 @@ def build_tracking(owner_filter):
         if e: stage = 5
         elif st == 'freigegeben': stage = 4
         elif st == 'in Bearbeitung': stage = 3
+        elif st == 'angemeldet': stage = 1
         else: stage = 2
         wd = workdays_since(s.get('eingang')) if stage < 4 else None
         out.append({**s, 'kunde_name': lab.get(k), 'betreuer_id': o[0], 'betreuer': o[1], 'stufe': stage,
@@ -135,7 +136,11 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/me':
                 c = db(); pr = c.execute('select data from prefs where user=?', (me['user'],)).fetchone()
                 prefs = json.loads(pr['data']) if pr else {}
-                return self.send(200, {**me, 'prefs': prefs, 'search': me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn')})
+                try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8')).get(me['user'], {})
+                except Exception: um = {}
+                if um.get('owner_id') and not prefs.get('betreuer_id'): prefs['betreuer_id'] = um['owner_id']
+                search = me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True)
+                return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id'))})
             if p == '/x/api/owners':
                 return self.send(200, [{'id': a, 'label': b} for a, b in owner_maps()[3]])
             if p == '/x/api/tracking':

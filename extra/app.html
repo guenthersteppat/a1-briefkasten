@@ -113,7 +113,7 @@ tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
 <div class="sheet" id="sheet" onclick="if(event.target===this)closeSheet()"><div class="in" id="sheetIn"></div></div>
 <div class="toast" id="toast"></div>
 <script>
-const PHONE='+49 151 00000000'; // Guntis – wird im Admin-Bereich gepflegt
+const PHONE='+49 1575 9595 687'; // Guntis
 const ST=['angemeldet','im Labor','in Analyse','Ergebnis da','im Portal'];
 const ICO=['📝','🧪','🔬','📊','✅'];
 let ME=null, TR=null, OWNERS=[], STATE={owner:'',sort:'eingang',q:'',tab:'unterwegs'}, CRIT=null;
@@ -294,8 +294,8 @@ async function route(){
 }
 (async function init(){
   try{ME=await j('/x/api/me')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Bitte neu anmelden.</div></div>';return}
-  const name=ME.user.split('.')[0];$('#hello').textContent='Hallo '+name.charAt(0).toUpperCase()+name.slice(1)+'!';
-  $('#role').textContent={'a1-admin':'Admin','a1-management':'Generalnutzer','a1-advisor':'Betreuer'}[ME.role]||ME.role;
+  const name=(ME.name||ME.user).split(/[ .]/)[0];$('#hello').textContent='Hallo '+name.charAt(0).toUpperCase()+name.slice(1)+'!';
+  $('#role').textContent=ME.betreuer?'Betreuer':({'a1-admin':'Admin','a1-management':'Generalnutzer','a1-advisor':'Betreuer'}[ME.role]||ME.role);
   if(ME.search)$('#bSearch').style.display='';if(ME.role==='a1-admin')$('#bAdmin').style.display='';
   if(!(ME.prefs&&ME.prefs.email))$('#bellDot').style.display='';
   try{OWNERS=await j('/x/api/owners')}catch(e){}
