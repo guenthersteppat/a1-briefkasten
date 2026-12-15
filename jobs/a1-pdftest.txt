@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Fetch one customer PDF via the app socket and print it base64 (runner encrypts output).
+S=/run/a1-pilot-sock/portal.sock
+read ID SM <<<$(python3 -c "
+import sqlite3
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+r=c.execute(\"select source_id,sample_id from pilot_eligible_sample where laboratory='ALS' order by report_date desc limit 1\").fetchone()
+print(r[0],r[1])")
+curl -s -o /tmp/t.pdf -w 'HTTP %{http_code} %{size_download} %{time_total}\n' --unix-socket $S -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://a1-analytik.sampower.de/api/export?id=$ID&sample=$SM&lab=ALS"
+head -c 8 /tmp/t.pdf; echo
+echo PDFB64-BEGIN; base64 -w0 /tmp/t.pdf; echo; echo PDFB64-END
+rm -f /tmp/t.pdf
