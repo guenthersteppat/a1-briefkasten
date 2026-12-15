@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# A1 multi-user + tempo + overlay. Modes: check | apply | status | rollback
+# Backups in /root/a1stage/bak-multi/<ts>; rollback restores the latest backup.
+set -u
+umask 077
+MODE=${1:-check}
+STAGE=/root/a1stage; RUN=/run/a1-pilot-release; DATA=/var/lib/a1-pilot-data
+DB=$DATA/approved.sqlite; META=$DATA/manifest.json
+ACFG=/etc/a1-authelia/configuration.yml; AUSERS=/etc/a1-authelia/users.json; AUTHDB=/var/lib/a1-authelia
+CADDY=$RUN/a1-pilot-web.service.caddy; PERSIST=$STAGE/a1-persist2.txt
+BAKROOT=$STAGE/bak-multi
+say(){ echo "$*"; }
+die(){ echo "FAIL: $*"; exit 2; }
+[ "$(id -u)" = 0 ] || die "root required"
+
+timing(){
+  SOCK=/run/a1-pilot-sock/portal.sock
+  for u in "guntis a1-admin" "manuel.rathje a1-management"; do
+    set -- $u
+    for p in /api/session /api/stats /api/customers /api/search; do
+      r=$(curl -s -o /tmp/a1t.out -w '%{http_code} %{time_total}' --unix-socket $SOCK -H "Remote-User: $1" -H "Remote-Groups: $2" "http://a1-analytik.sampower.de$p" --max-time 120)
+      echo "T $1 $p $r $(head -c 60 /tmp/a1t.out | tr -d '\n' | sed -E 's/[A-Za-z0-9._-]+@[A-Za-z0-9.-]+/[mail]/g')"
+    done
+  done
+  rm -f /tmp/a1t.out
+}
+
+status_mode(){
+  say "== services"; systemctl is-active a1-pilot-app a1-pilot-web a1-authelia a1-runner.timer | tr '\n' ' '; echo
+  say "== notguntis in live caddy: $(grep -c notguntis $CADDY)"
+  say "== notguntis in persist: $(grep -c 'notguntis' $PERSIST)"
+  say "== overlay hook in persist: $(grep -c 'a1stage/overlay' $PERSIST)"
+  python3 - "$DB" "$AUSERS" <<'PY'
+import sqlite3,sys,json
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+t=c.execute("select type from sqlite_master where name='pilot_eligible_sample'").fetchone()
+print('== eligible object:',t[0] if t else None)
+print('== principals:',c.execute('select role_group,count(*) from pilot_principal where active=1 group by role_group').fetchall())
+print('== eligible rows:',c.execute('select count(*) from pilot_eligible_sample').fetchone()[0])
+u=json.load(open(sys.argv[2])).get('users',{})
+print('== authelia users:',len(u),'enabled:',sum(1 for v in u.values() if not v.get('disabled')))
+print('== authelia a1-groups:',sorted({g for v in u.values() for g in v.get('groups',[]) if g.startswith('a1-')}))
+PY
+  say "== timing"; timing
+}
+
+check_mode(){
+  for f in $DB $META $ACFG $AUSERS $CADDY $PERSIST; do [ -f "$f" ] || die "missing $f"; done
+  command -v authelia >/dev/null || die "authelia binary missing"
+  grep -q "notguntis" $PERSIST || say "note: persist already patched"
+  python3 - "$DB" <<'PY' || exit 2
+import sqlite3,sys
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+print('principals now:',c.execute('select principal_id,role_group,active from pilot_principal').fetchall())
+print('owners:',c.execute('select count(distinct owner_id) from pilot_customer_owner').fetchone()[0])
+PY
+  say "CHECK PASS"
+}
+
+backup(){
+  TS=$(date +%Y%m%d-%H%M%S); B=$BAKROOT/$TS; mkdir -p $B
+  cp -a $DB $META $ACFG $AUSERS $CADDY $PERSIST $B/
+  cp -a $AUTHDB/auth.sqlite $B/ 2>/dev/null || true
+  echo $B > $BAKROOT/latest
+  say "backup $B"
+}
+
+rollback_mode(){
+  B=$(cat $BAKROOT/latest 2>/dev/null) || die "no backup"
+  [ -d "$B" ] || die "backup dir missing"
+  systemctl stop a1-pilot-web a1-pilot-app
+  cp -a $B/approved.sqlite $DB; cp -a $B/manifest.json $META
+  cp -a $B/configuration.yml $ACFG; cp -a $B/users.json $AUSERS
+  cp -a $B/a1-pilot-web.service.caddy $CADDY; cp -a $B/a1-persist2.txt $PERSIST
+  [ -f $B/auth.sqlite ] && cp -a $B/auth.sqlite $AUTHDB/auth.sqlite
+  fixperms
+  systemctl restart a1-authelia; sleep 3; systemctl start a1-pilot-app; sleep 4; systemctl start a1-pilot-web; sleep 3
+  say "ROLLBACK DONE from $B"; status_mode
+}
+
+fixperms(){
+  OWN=997:985
+  chown $OWN $ACFG $AUSERS; chmod 640 $ACFG; chmod 600 $AUSERS
+  chown -R $OWN $AUTHDB
+}
+
+apply_mode(){
+  check_mode >/dev/null || die "check failed"
+  backup
+  # 1) Tempo: materialise eligibility view into an indexed table (data is static, read-only for the app)
+  python3 - "$DB" <<'PY' || die "db step failed"
+import sqlite3,sys
+c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA foreign_keys=OFF')
+t=c.execute("select type from sqlite_master where name='pilot_eligible_sample'").fetchone()
+if t and t[0]=='view':
+    c.execute('DROP TABLE IF EXISTS pilot_eligible_mat')
+    c.execute('CREATE TABLE pilot_eligible_mat AS SELECT * FROM pilot_eligible_sample')
+    c.execute('DROP VIEW pilot_eligible_sample')
+    c.execute('ALTER TABLE pilot_eligible_mat RENAME TO pilot_eligible_sample')
+for sql in ['CREATE INDEX IF NOT EXISTS mat_lab_owner ON pilot_eligible_sample(laboratory,owner_id,customer_key)',
+            'CREATE INDEX IF NOT EXISTS mat_src_sample ON pilot_eligible_sample(source_id,sample_id,laboratory)',
+            'CREATE INDEX IF NOT EXISTS mat_sample ON pilot_eligible_sample(sample_id,source_id)',
+            'CREATE INDEX IF NOT EXISTS mat_report_date ON pilot_eligible_sample(laboratory,report_date)',
+            'CREATE INDEX IF NOT EXISTS mat_customer ON pilot_eligible_sample(laboratory,customer_key,plant_id,sampling_point_id)',
+            'CREATE INDEX IF NOT EXISTS res_sample_doc ON result(sample_id,source_document_id,release_status)',
+            'CREATE INDEX IF NOT EXISTS sample_doc ON sample(source_document_id)']:
+    c.execute(sql)
+# 2) Principals: admin + general users (management sees all customers)
+now='2026-12-16T00:45:00+01:00'
+people={'guntis':'a1-admin','manuel.rathje':'a1-management','bettina.frauz':'a1-management','daniel.gottschalk':'a1-management',
+ 'jan.nottorf':'a1-management','dennis.wiens':'a1-management','daniel.toedter':'a1-management','simone.buchlij':'a1-management',
+ 'johannes.boehmer':'a1-management','jochen.blinn':'a1-management','jennifer.bunk':'a1-management'}
+for p,r in people.items():
+    c.execute('INSERT INTO pilot_principal(principal_id,role_group,owner_id,active,source_ref,verified_by,verified_at) VALUES(?,?,NULL,1,?,?,?) '
+              'ON CONFLICT(principal_id) DO UPDATE SET role_group=excluded.role_group,owner_id=NULL,active=1',
+              (p,r,'guntis-vorgabe-2026-12-15','guntis',now))
+c.execute("UPDATE pilot_principal SET active=0 WHERE principal_id='simone.buchli'")
+c.execute('ANALYZE'); c.commit()
+print('db ok eligible rows',c.execute('select count(*) from pilot_eligible_sample').fetchone()[0])
+PY
+  # keep manifest consistent with the modified snapshot
+  python3 - "$DB" "$META" <<'PY' || die "manifest step failed"
+import json,hashlib,sys
+h=hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest()
+m=json.load(open(sys.argv[2])); m['snapshot_sha256']=h; m['note']='materialised+principals 2026-12-16'
+open(sys.argv[2],'w').write(json.dumps(m,sort_keys=True))
+print('manifest ok')
+PY
+  # 3) Authelia users: a1 groups, enable, Simone rename, Johannes new
+  python3 - "$AUSERS" <<'PY' || die "users step failed"
+import json,sys
+p=sys.argv[1]; d=json.load(open(p)); u=d.setdefault('users',{})
+if 'simone.buchli' in u and 'simone.buchlij' not in u:
+    s=u.pop('simone.buchli'); s['displayname']='Simone Buchlij'; s['email']='simone.buchlij@pilot.invalid'; u['simone.buchlij']=s
+roles={'guntis':'a1-admin'}
+for n in ['manuel.rathje','bettina.frauz','daniel.gottschalk','jan.nottorf','dennis.wiens','daniel.toedter','simone.buchlij','jochen.blinn','jennifer.bunk','johannes.boehmer']: roles[n]='a1-management'
+for n,r in roles.items():
+    if n not in u: continue
+    g=[x for x in u[n].get('groups',[]) if not x.startswith('a1-')]
+    g.append(r); u[n]['groups']=sorted(set(g)); u[n]['disabled']=False
+json.dump(d,open(p+'.new','w'),indent=2); import os; os.replace(p+'.new',p)
+print('users ok',len(u))
+PY
+  if ! python3 -c "import json,sys;sys.exit(0 if 'johannes.boehmer' in json.load(open('$AUSERS'))['users'] else 1)"; then
+    PW=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 16)
+    PH=$(authelia crypto hash generate argon2 --password "$PW" 2>/dev/null | sed -n 's/^Digest: //p' | head -n1)
+    case "$PH" in '$argon2id$'*) ;; *) die "hash failed";; esac
+    A1_PH="$PH" python3 - "$AUSERS" <<'PY' || die "johannes add failed"
+import json,os,sys
+p=sys.argv[1]; d=json.load(open(p))
+d['users']['johannes.boehmer']={'disabled':False,'displayname':'Johannes Boehmer','password':os.environ['A1_PH'],'email':'Boehmer@a1-analytik.de','groups':['a1-management','pilot-general']}
+json.dump(d,open(p+'.new','w'),indent=2); os.replace(p+'.new',p)
+PY
+    printf 'Benutzer: johannes.boehmer\nName: Johannes Boehmer\nStartpasswort: %s\n' "$PW" > /root/a1-startzugang-johannes.boehmer.txt
+    chmod 600 /root/a1-startzugang-johannes.boehmer.txt; unset PW PH
+    say "johannes added"
+  fi
+  [ -f /root/a1-startzugang-simone.buchli.txt ] && [ ! -f /root/a1-startzugang-simone.buchlij.txt ] && sed 's/simone\.buchli\b/simone.buchlij/' /root/a1-startzugang-simone.buchli.txt > /root/a1-startzugang-simone.buchlij.txt && chmod 600 /root/a1-startzugang-simone.buchlij.txt
+  # access rules for a1 groups
+  python3 - "$ACFG" <<'PY' || die "config step failed"
+import yaml,sys,os
+p=sys.argv[1]; d=yaml.safe_load(open(p)); ac=d.setdefault('access_control',{}); rules=ac.setdefault('rules',[])
+want=['group:a1-admin','group:a1-management','group:a1-advisor']
+have=[s for r in rules if isinstance(r,dict) for s in (r.get('subject') or []) if isinstance(s,str)]
+for g in want:
+    if g not in have: rules.append({'domain':['a1-analytik.sampower.de'],'subject':[g],'policy':'two_factor'})
+yaml.safe_dump(d,open(p+'.new','w'),sort_keys=False); os.replace(p+'.new',p)
+print('config ok')
+PY
+  mkdir -p /root/a1-totp
+  for n in simone.buchlij johannes.boehmer; do
+    if [ ! -s /root/a1-totp/$n.txt ]; then
+      authelia storage user totp generate $n --config $ACFG --path /root/a1-totp/$n.png > /root/a1-totp/$n.txt 2>&1 && say "totp $n ok" || say "totp $n FAIL"
+    fi
+  done
+  fixperms
+  # 4) Caddy: allow all authenticated a1 roles (app enforces scope), live + persistent
+  sed -i '/@notguntis not header Remote-User guntis/d;/respond @notguntis 403/d' $CADDY
+  python3 - "$PERSIST" <<'PY' || die "persist patch failed"
+import sys
+p=sys.argv[1]; s=open(p).read()
+s=s.replace("'        @notguntis not header Remote-User guntis\\n        respond @notguntis 403\\n        reverse_proxy unix/'+sock+' {'","'        reverse_proxy unix/'+sock+' {'")
+hook="install_runtime; render >/dev/null; [[ -d /root/a1stage/overlay ]] && cp -a /root/a1stage/overlay/. \"$RUN/code/\"; echo 'PREPARE PASS'"
+if 'a1stage/overlay' not in s:
+    s=s.replace("install_runtime; render >/dev/null; echo 'PREPARE PASS'",hook)
+open(p,'w').write(s); print('persist ok notguntis=',s.count('notguntis'),'overlay=',s.count('a1stage/overlay'))
+PY
+  # 5) restart in order
+  systemctl restart a1-authelia; sleep 4
+  systemctl restart a1-pilot-app; sleep 5
+  systemctl restart a1-pilot-web; sleep 4
+  systemctl is-active --quiet a1-pilot-app a1-pilot-web a1-authelia || { say "services not active -> rollback"; rollback_mode; exit 2; }
+  say "APPLY PASS"
+  status_mode
+}
+
+case "$MODE" in
+  check) check_mode ;;
+  apply) apply_mode ;;
+  status) status_mode ;;
+  rollback) rollback_mode ;;
+  *) die "usage" ;;
+esac
