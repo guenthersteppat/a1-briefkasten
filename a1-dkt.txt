@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -u
+export GIT_SSH_COMMAND="ssh -i /etc/a1-runner/results_ed25519 -o UserKnownHostsFile=/etc/a1-runner/known_hosts -o IdentitiesOnly=yes"
+D=/var/lib/a1-runner/results-repo; rm -rf $D
+if git clone -q git@github.com:guenthersteppat/a1-ergebnisse.git $D 2>/tmp/dk.err; then
+ cd $D; git config user.name a1-server; git config user.email a1@invalid
+ echo "ok $(date -Is)" > status.txt; git add status.txt; git commit -qm test
+ git push -q origin HEAD:main 2>>/tmp/dk.err && echo "DEPLOYKEY PASS" || { echo PUSH FAIL; tail -3 /tmp/dk.err; }
+else echo CLONE FAIL; tail -3 /tmp/dk.err; fi
