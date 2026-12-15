@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Stores a GitHub token (results repo) without echo, then tests push.
+set -u
+umask 077
+command -v git >/dev/null || apt-get install -y git >/dev/null 2>&1
+printf '\nGitHub-Token jetzt einfuegen und Enter druecken (Eingabe bleibt unsichtbar): '
+read -r -s TOK; echo
+case "$TOK" in github_pat_*|ghp_*) ;; *) echo "FEHLER: das sieht nicht wie ein Token aus"; exit 2;; esac
+install -d -m 700 /etc/a1-runner
+printf '%s' "$TOK" > /etc/a1-runner/results.token; chmod 600 /etc/a1-runner/results.token
+unset TOK
+D=/var/lib/a1-runner/results-repo; rm -rf "$D"
+if git -c credential.helper= clone -q "https://x-access-token:$(cat /etc/a1-runner/results.token)@github.com/guenthersteppat/a1-ergebnisse.git" "$D" 2>/dev/null; then
+  cd "$D"; git config user.name a1-server; git config user.email a1@invalid
+  echo "token ok $(date -Is)" > README.md; git add README.md; git commit -qm init
+  git push -q origin HEAD:main 2>/dev/null && echo "TOKEN PASS: Ergebnis-Repo beschreibbar" || echo "PUSH FAIL"
+else echo "CLONE FAIL: Repo-Name oder Token-Rechte pruefen"; fi
