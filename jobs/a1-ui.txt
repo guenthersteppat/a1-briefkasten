@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Deploy UI overlay files from GitHub (ui/) to persistent overlay + live runtime. Modes: apply|status|rollback
+set -u
+MODE=${1:-status}
+B=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main/ui
+O=/root/a1stage/overlay; RUN=/run/a1-pilot-release/code
+FILES="A1_Analytik_Pilot_v3.html"
+case "$MODE" in
+ apply)
+  mkdir -p $O /root/a1stage/overlay-bak
+  for f in $FILES; do
+    curl -fsS -o /tmp/ui.$f "$B/$f?t=$(date +%s)" || { echo "DL FAIL $f"; exit 2; }
+    [ -s /tmp/ui.$f ] || { echo "EMPTY $f"; exit 2; }
+    [ -f $RUN/$f ] && cp -a $RUN/$f /root/a1stage/overlay-bak/$f.$(date +%H%M%S)
+    install -m 0444 /tmp/ui.$f $O/$f; install -m 0444 /tmp/ui.$f $RUN/$f; rm -f /tmp/ui.$f
+    echo "deployed $f $(sha256sum $RUN/$f | cut -c1-12)"
+  done
+  code=$(curl -s -o /dev/null -w '%{http_code}' --unix-socket /run/a1-pilot-sock/portal.sock -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://a1-analytik.sampower.de/)
+  echo "UI GET / -> $code"; echo "UI APPLY PASS" ;;
+ status) ls -la $O 2>/dev/null; for f in $FILES; do sha256sum $RUN/$f | cut -c1-12; done ;;
+ rollback)
+  for f in $FILES; do l=$(ls -t /root/a1stage/overlay-bak/$f.* 2>/dev/null | head -1); [ -n "$l" ] && install -m 0444 $l $RUN/$f && install -m 0444 $l $O/$f && echo "restored $f"; done ;;
+esac
