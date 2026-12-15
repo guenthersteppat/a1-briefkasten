@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -u
+K=/etc/a1-runner/server-dec.key; C=/etc/a1-runner/server-dec.crt
+[ -f $K ] || openssl req -x509 -newkey rsa:3072 -nodes -keyout $K -out $C -days 60 -subj "/CN=a1-server-dec" 2>/dev/null
+chmod 600 $K
+echo "SERVERCERT-BEGIN"; cat $C; echo "SERVERCERT-END"
