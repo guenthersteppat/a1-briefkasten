@@ -109,7 +109,7 @@ case "$MODE" in
   cp -a $CADDY /root/a1stage/caddy.before-admin; cp -a $PERSIST /root/a1stage/persist.before-admin
   gen || { echo GEN FAIL; exit 2; }; perms
   patch_caddy || { echo PATCH FAIL; exit 2; }
-  caddy validate --config $CADDY --adapter caddyfile >/tmp/cv.txt 2>&1 || { echo "CADDY INVALID"; tail -3 /tmp/cv.txt; cp -a /root/a1stage/caddy.before-admin $CADDY; cp -a /root/a1stage/persist.before-admin $PERSIST; exit 2; }
+  sed "s#/run/credentials/a1-pilot-web.service/cert#/etc/letsencrypt/live/a1-analytik.sampower.de/fullchain.pem#;s#/run/credentials/a1-pilot-web.service/key#/etc/letsencrypt/live/a1-analytik.sampower.de/privkey.pem#" $CADDY > /tmp/cv.caddy; caddy validate --config /tmp/cv.caddy --adapter caddyfile >/tmp/cv.txt 2>&1 || { echo "CADDY INVALID"; tail -3 /tmp/cv.txt; cp -a /root/a1stage/caddy.before-admin $CADDY; cp -a /root/a1stage/persist.before-admin $PERSIST; exit 2; }
   systemctl restart a1-pilot-web; sleep 3
   if systemctl is-active --quiet a1-pilot-web; then echo "ADMIN APPLY PASS"; else
     cp -a /root/a1stage/caddy.before-admin $CADDY; cp -a /root/a1stage/persist.before-admin $PERSIST; systemctl restart a1-pilot-web; echo "WEB FAILED -> rolled back"; exit 2; fi ;;
