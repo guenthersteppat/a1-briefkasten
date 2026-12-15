@@ -27,7 +27,6 @@ for p in / /api/session /api/stats /api/customers /api/dashboard /api/search; do
   t=$(curl -s -o /dev/null -w '%{http_code} %{time_total}' --unix-socket "$SOCK" -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' -H 'Remote-Name: Guntis' -H 'Remote-Email: guntis@pilot.invalid' "http://a1-analytik.sampower.de$p" --max-time 120); echo "$p $t"
 done
 echo "## routes"; grep -rhoE "['\"]/(api|admin)/[a-zA-Z0-9_/-]+" /srv/a1code 2>/dev/null | sort -u | head -80
-echo "## authelia users"; python3 -c "import json;d=json.load(open('/etc/a1-authelia/users.json'));u=d.get('users',d);print({k:(v.get('groups'),v.get('disabled')) for k,v in u.items()})" 2>/dev/null
 echo "## mem"; free -m; nproc; uptime
 } > $R 2>&1
 cat $R
