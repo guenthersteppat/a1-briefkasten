@@ -102,7 +102,7 @@ def build_tracking(owner_filter):
         elif st == 'angemeldet': stage = 1
         else: stage = 2
         wd = workdays_since(s.get('eingang')) if stage < 4 else None
-        out.append({**s, 'kunde_name': lab.get(k), 'betreuer_id': o[0], 'betreuer': o[1], 'stufe': stage,
+        out.append({**s, 'kunde_name': lab.get(k) or s.get('kunde_text'), 'betreuer_id': o[0], 'betreuer': o[1], 'stufe': stage,
                     'werktage': wd, 'nachfassen': bool(wd is not None and wd > 6),
                     'portal': {'id': e[0], 'sample': e[1], 'lab': e[2]} if e else None})
     return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out}
@@ -194,7 +194,7 @@ class H(BaseHTTPRequestHandler):
                     if not x.get('kw'): continue
                     pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
                     lb = x.get('werte_labor') or 'K&W'
-                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
+                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), x.get('art') if x.get('art') and 'Gär' not in x.get('art','') else 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
                     for k, (v, u) in x['kw'].items():
                         m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
                 # Verlauf: gleiche Kundennummer + gleicher Behälter, gleiches Labor, aus der Portal-Datenbank ergänzen
