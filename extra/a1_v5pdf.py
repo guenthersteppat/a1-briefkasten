@@ -17,6 +17,7 @@ COLS = [
     ('NH4-N', '', ('Ammonium-Stickstoff (NH4-N)', 'NH4-N')),
     ('TS', '', ('Trockenrückstand (105°C)', 'TS', 'Trockensubstanz')),
     ('oTS', '', ('organische Trockensubstanz (550°C)', 'oTS')),
+    ('GV', '[% TS]', ('__GV__',)),
     ('ES', '', ('Essigsäure',)),
     ('PS', '', ('Propionsäure',)),
     ('iBS', '', ('iso-Buttersäure',)),
@@ -27,7 +28,7 @@ COLS = [
     ('nCS', '', ('Capronsäure', 'n-Capronsäure')),
     ('HAc-Äq', '', ('Essigsäureäquivalent',)),
 ]
-GROUPS = [('Basisbestimmung', 0, 5), ('TS/oTS', 5, 7), ('Säurespektrum', 7, 16)]
+GROUPS = [('Basisbestimmung', 0, 5), ('TS/oTS', 5, 8), ('Säurespektrum', 8, 17)]
 SPUREN = [('Cobalt (Co)', 'Co'), ('Kupfer (Cu)', 'Cu'), ('Eisen (Fe)', 'Fe'), ('Mangan (Mn)', 'Mn'), ('Molybdän (Mo)', 'Mo'),
           ('Nickel (Ni)', 'Ni'), ('Selen (Se)', 'Se'), ('Wolfram (W)', 'W'), ('Zink (Zn)', 'Zn'), ('Schwefel (S)', 'S')]
 
@@ -64,7 +65,19 @@ def results(db, sample_id, source_id):
         (sample_id, source_id))]
 
 
+def gv(res):
+    def f(r):
+        t = str((r or {}).get('raw') or '').strip()
+        if not re.fullmatch(r'\d+(,\d+)?', t): return None
+        return float(t.replace(',', '.'))
+    ts = f(pick(res, ('Trockenrückstand (105°C)', 'TS', 'Trockensubstanz'))); ots = f(pick(res, ('organische Trockensubstanz (550°C)', 'oTS')))
+    if not ts or ots is None: return None
+    return {'parameter_raw': 'GV', 'raw': ('%.1f' % (ots / ts * 100)).replace('.', ','), 'unit_raw': '% TS', 'basis': '', 'method': 'berechnet oTS/TS×100'}
+
+
 def pick(res, aliases):
+    if aliases == ('__GV__',):
+        return gv(res)
     keys = [norm(a) for a in aliases]
     for k in keys:
         for r in res:
@@ -211,7 +224,7 @@ def render(db, source_id, sample_id, lab):
     yy -= 18; c.setFont(FB, 7.8); c.drawString(L, yy, 'Legende')
     c.setFont(F, 7.2)
     leg = ('pH = pH-Wert; FOS = flüchtige organische Säuren; TAC = Pufferkapazität; NH4-N = Ammoniumstickstoff; TS = Trockensubstanz; '
-           'oTS = organische Trockensubstanz; ES = Essigsäure; PS = Propionsäure; iBS/nBS = iso-/n-Buttersäure; iVS/nVS = iso-/n-Valeriansäure; '
+           'oTS = organische Trockensubstanz; GV = Glühverlust (berechnet: oTS / TS × 100); ES = Essigsäure; PS = Propionsäure; iBS/nBS = iso-/n-Buttersäure; iVS/nVS = iso-/n-Valeriansäure; '
            'iCS/nCS = iso-/n-Capronsäure; HAc-Äq = Essigsäureäquivalent. Leere Felder = keine Werte vorhanden. "<" = unter Bestimmungsgrenze.')
     from reportlab.lib.utils import simpleSplit
     for t in simpleSplit(leg, F, 7.2, Rr - L):
