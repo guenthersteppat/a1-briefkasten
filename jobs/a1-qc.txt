@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Read-only QC of selected views + kwpdf. Mode: status
+X=/run/a1-extra/extra.sock
+for u in korbinian.treittinger alexander.lauterbach matthias.kagerl jascha.stegemann; do
+ o=$(echo $u | tr . -)
+ curl -s --unix-socket $X -H "Remote-User: $u" -H 'Remote-Groups: a1-management' "http://x/x/api/tracking?owner=$o" -o /tmp/q.json
+ python3 -c "
+import json;d=json.load(open('/tmp/q.json'))['proben']
+kw=[p for p in d if p.get('kw')]
+print('$u',len(d),'mitWerten',len(kw),'ohneName',sum(1 for p in d if not p.get('kunde_name')),[ (p['probe'],p.get('kunde_name'),p.get('labor')) for p in kw][:8])"
+done
+for p in 26-12-5770 LKS-202696281; do curl -s -o /tmp/k.pdf -w "kwpdf $p HTTP %{http_code} %{size_download}\n" --unix-socket $X -H 'Remote-User: korbinian.treittinger' -H 'Remote-Groups: a1-management' "http://x/x/api/kwpdf?probe=$p"; done
+curl -s -o /tmp/k.pdf --unix-socket $X -H 'Remote-User: korbinian.treittinger' -H 'Remote-Groups: a1-management' "http://x/x/api/kwpdf?probe=26-12-5770"
+echo PDFB64-BEGIN; base64 -w0 /tmp/k.pdf; echo; echo PDFB64-END; rm -f /tmp/k.pdf /tmp/q.json
