@@ -73,7 +73,7 @@ def gv(res):
     ots_r = pick(res, ('organische Trockensubstanz (550°C)', 'oTS'))
     if ots_r and 'TS' in str(ots_r.get('unit_raw') or '').replace('Gew', ''): return None  # oTS schon in % TS -> keine Umrechnung
     ts = f(pick(res, ('Trockenrückstand (105°C)', 'TS', 'Trockensubstanz'))); ots = f(ots_r)
-    if not ts or ots is None: return None
+    if not ts or ots is None or ots > ts: return None  # nur plausibel, wenn oTS (OS) <= TS
     return {'parameter_raw': 'GV', 'raw': ('%.1f' % (ots / ts * 100)).replace('.', ','), 'unit_raw': '% TS', 'basis': '', 'method': 'berechnet oTS/TS×100'}
 
 
