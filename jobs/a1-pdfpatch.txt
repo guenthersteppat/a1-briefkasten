@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Cosmetic PDF patch: hide internal status + revision hash. Modes: apply|rollback
+set -u
+F=/run/a1-pilot-release/code/pilot_customer_pdf.py; OV=/root/a1stage/overlay; B=/root/a1stage/bak-pdf
+case "${1:-apply}" in
+rollback) cp -a $B/pilot_customer_pdf.py $F; rm -f $OV/pilot_customer_pdf.py; systemctl restart a1-pilot-app a1-extra; echo ROLLBACK DONE; exit 0;;
+esac
+mkdir -p $B $OV; [ -f $B/pilot_customer_pdf.py ] || cp -a $F $B/
+python3 - $F <<'PY'
+import sys;p=sys.argv[1];s=open(p).read()
+s=s.replace("if status and (not raw or not redundant):v += [(t,7.5,MUTED) for t in wrap('Status: '+status,63,7.5)]","pass")
+s=s.replace("pv='Bericht: '+text(doc.get('source_report_no'))+'  |  Revision: '+text(doc.get('revision'))","pv='Bericht: '+text(doc.get('source_report_no'))")
+s=s.replace("('Probeneingang','nicht belegt')","('Probeneingang','–')")
+open(p,'w').write(s)
+PY
+python3 -m py_compile $F || { cp -a $B/pilot_customer_pdf.py $F; echo "FAIL compile"; exit 2; }
+cp -a $F $OV/pilot_customer_pdf.py
+systemctl restart a1-pilot-app a1-extra; sleep 2; systemctl is-active a1-pilot-app a1-extra | tr '\n' ' '; echo
+grep -c "Status: '+status" $F | sed 's/^/status-left /'
+echo PDFPATCH PASS
