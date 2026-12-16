@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+python3 - <<'PY'
+import sqlite3,csv,io,base64,glob,os
+snap=sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'),key=os.path.getmtime)[-1]
+S=sqlite3.connect('file:'+snap+'?mode=ro',uri=True)
+cust=['12067','13842','13856','14074','14076','14106','14145']
+out=io.StringIO(); w=csv.writer(out,delimiter=';')
+w.writerow(['quelle','kunde','kunde_name','probe','probenahme','berichtsdatum','bericht','stelle','parameter','wert','einheit','basis','family','release'])
+q="""select d.customer_key,c.label,s.external_sample_id,coalesce(s.sampled_at,d.sampled_at),d.report_date,d.source_report_no,d.sample_label,r.parameter_raw,r.raw,r.unit_raw,r.basis,d.family,r.release_status
+ from result r join sample s on s.sample_id=r.sample_id join document d on d.source_id=r.source_document_id left join customer c on c.customer_key=d.customer_key
+ where d.customer_key in (%s)"""%','.join('?'*len(cust))
+n=0
+for r in S.execute(q,cust): w.writerow(['snapshot']+list(r)); n+=1
+print('snap rows',n)
+print('families',S.execute("select family,count(*) from document where customer_key in (%s) group by 1"%','.join('?'*len(cust)),cust).fetchall())
+print('CSVB64-BEGIN'); print(base64.b64encode(out.getvalue().encode()).decode()); print('CSVB64-END')
+PY
