@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Read-only: list samples released by lab but without values in portal (stage 4). Mode: status
+X=/run/a1-extra/extra.sock
+curl -s --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://x/x/api/tracking -o /tmp/g.json
+python3 - <<'PY'
+import json,collections
+d=json.load(open('/tmp/g.json'))['proben']
+g=[p for p in d if p['stufe']==4]
+print('stage4',len(g),collections.Counter((p.get('labor'),(p.get('eingang') or '')[:7]) for p in g))
+for p in sorted(g,key=lambda p:p.get('eingang') or '',reverse=True): print('G|%s|%s|%s|%s|%s'%(p.get('probe'),p.get('labor'),p.get('eingang'),p.get('bericht') or p.get('auftrag') or '',p.get('kunde')))
+PY
+rm -f /tmp/g.json
