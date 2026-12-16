@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Read-only export: all ALS results for Jochen's customers (approved DB + full snapshot), CSV base64
+python3 - <<'PY'
+import sqlite3,csv,io,base64,glob,os
+A=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True); A.row_factory=sqlite3.Row
+cust=sorted({r[0] for r in A.execute("select customer_key from pilot_customer_owner where owner_id='jochen-blinn'")}|{'14106','14145'})
+print('kunden',cust)
+out=io.StringIO(); w=csv.writer(out,delimiter=';')
+w.writerow(['quelle','kunde','kunde_name','probe','probenahme','berichtsdatum','bericht','stelle','parameter','wert','einheit','basis'])
+q="""select e.customer_key,e.label,e.external_sample_id,e.sampled_at,e.report_date,e.source_report_no,coalesce(e.point_label,e.sample_label) st,r.parameter_raw,r.raw,r.unit_raw,r.basis
+ from pilot_eligible_sample e join result r on r.sample_id=e.sample_id and r.source_document_id=e.source_id and r.release_status='released'
+ where e.laboratory='ALS' and e.customer_key in (%s)"""%','.join('?'*len(cust))
+n=0
+for r in A.execute(q,cust): w.writerow(['portal']+list(r)); n+=1
+print('portal rows',n)
+snaps=sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'),key=os.path.getmtime)
+if snaps:
+    S=sqlite3.connect('file:'+snaps[-1]+'?mode=ro',uri=True)
+    tabs=[x[0] for x in S.execute("select name from sqlite_master where type in ('table','view')")]
+    print('snap tables',tabs[:40])
+    if 'pilot_eligible_sample' in tabs or 'sample' in tabs:
+        for t in ('document','sample','result'):
+            if t in tabs: print('snap',t,[x[1] for x in S.execute(f'pragma table_info({t})')])
+print('CSVB64-BEGIN'); print(base64.b64encode(out.getvalue().encode()).decode()); print('CSVB64-END')
+PY
