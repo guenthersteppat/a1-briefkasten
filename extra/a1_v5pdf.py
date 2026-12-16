@@ -241,35 +241,41 @@ def render(db, source_id, sample_id, lab):
            [('FOS', COLS[1][2]), ('TAC', COLS[2][2]), ('pH', COLS[0][2]), ('FOS/TAC', COLS[3][2])]}
     dates = [(lambda t: t[:6] + t[8:])(date_de(d.get('sampled_at') or d.get('report_date'))) for d, _, _ in series_rows]
     px0, py0, pw, ph = gx + 38, top - 250, gw - 76, 215
-    c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
-    left_vals = [v for k in ('FOS', 'TAC') for v in ser[k] if v is not None]
-    right_vals = [v for k in ('pH', 'FOS/TAC') for v in ser[k] if v is not None]
-    lmax = (max(left_vals) * 1.15) if left_vals else 1
-    rmax = max(9.0, max(right_vals) * 1.1) if right_vals else 9.0
-    for i in range(5):
-        yy = py0 + ph * i / 4
-        c.line(px0, yy, px0 + pw, yy)
-        c.setFont(F, 6.8); c.setFillColor(col(MUTED))
-        c.drawRightString(px0 - 4, yy - 2, fmt(str(round(lmax * i / 4))))
-        c.drawString(px0 + pw + 4, yy - 2, fmt(str(round(rmax * i / 4, 1))))
-    n = len(series_rows)
-    xs_ = [px0 + (pw * (j / (n - 1)) if n > 1 else pw / 2) for j in range(n)]
-    for j, d in enumerate(dates):
-        if n <= 6 or j % max(1, n // 6) == 0 or j == n - 1:
-            c.drawCentredString(xs_[j], py0 - 11, d)
-    palette = {'FOS': '#2E86C1', 'TAC': '#F0932B', 'pH': '#D62728', 'FOS/TAC': '#2CA02C'}
-    for k, vals in ser.items():
-        mx = lmax if k in ('FOS', 'TAC') else rmax
-        c.setStrokeColor(col(palette[k])); c.setFillColor(col(palette[k])); c.setLineWidth(1.4)
-        pts = [(xs_[j], py0 + ph * v / mx) for j, v in enumerate(vals) if v is not None]
-        for a, b in zip(pts, pts[1:]): c.line(a[0], a[1], b[0], b[1])
-        for x_, y_ in pts: c.circle(x_, y_, 2.2, stroke=0, fill=1)
-    ly = py0 - 28; lx = px0
-    for k, colr in palette.items():
-        c.setStrokeColor(col(colr)); c.setLineWidth(2); c.line(lx, ly + 3, lx + 16, ly + 3)
-        c.setFillColor(col(INK)); c.setFont(F, 7.5); c.drawString(lx + 20, ly, k); lx += 70
-    c.setFillColor(col(MUTED)); c.setFont(F, 7)
-    c.drawString(gx, ly - 14, 'Werte "<" (unter Bestimmungsgrenze) und leere Felder werden nicht gezeichnet.')
+    has_chart = sum(1 for k in ser for v in ser[k] if v is not None) > 0
+    if not has_chart:
+        c.setFillColor(col(MUTED)); c.setFont(F, 8.5)
+        c.drawString(gx, top - 40, 'Dieser Laborbericht enthält kein FOS, TAC oder pH.')
+        c.drawString(gx, top - 52, 'Die Werte stehen auf Seite 1, ein Verlaufsdiagramm entfällt.')
+    if has_chart:
+        c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
+        left_vals = [v for k in ('FOS', 'TAC') for v in ser[k] if v is not None]
+        right_vals = [v for k in ('pH', 'FOS/TAC') for v in ser[k] if v is not None]
+        lmax = (max(left_vals) * 1.15) if left_vals else 1
+        rmax = max(9.0, max(right_vals) * 1.1) if right_vals else 9.0
+        for i in range(5):
+            yy = py0 + ph * i / 4
+            c.line(px0, yy, px0 + pw, yy)
+            c.setFont(F, 6.8); c.setFillColor(col(MUTED))
+            c.drawRightString(px0 - 4, yy - 2, fmt(str(round(lmax * i / 4))))
+            c.drawString(px0 + pw + 4, yy - 2, fmt(str(round(rmax * i / 4, 1))))
+        n = len(series_rows)
+        xs_ = [px0 + (pw * (j / (n - 1)) if n > 1 else pw / 2) for j in range(n)]
+        for j, d in enumerate(dates):
+            if n <= 6 or j % max(1, n // 6) == 0 or j == n - 1:
+                c.drawCentredString(xs_[j], py0 - 11, d)
+        palette = {'FOS': '#2E86C1', 'TAC': '#F0932B', 'pH': '#D62728', 'FOS/TAC': '#2CA02C'}
+        for k, vals in ser.items():
+            mx = lmax if k in ('FOS', 'TAC') else rmax
+            c.setStrokeColor(col(palette[k])); c.setFillColor(col(palette[k])); c.setLineWidth(1.4)
+            pts = [(xs_[j], py0 + ph * v / mx) for j, v in enumerate(vals) if v is not None]
+            for a, b in zip(pts, pts[1:]): c.line(a[0], a[1], b[0], b[1])
+            for x_, y_ in pts: c.circle(x_, y_, 2.2, stroke=0, fill=1)
+        ly = py0 - 28; lx = px0
+        for k, colr in palette.items():
+            c.setStrokeColor(col(colr)); c.setLineWidth(2); c.line(lx, ly + 3, lx + 16, ly + 3)
+            c.setFillColor(col(INK)); c.setFont(F, 7.5); c.drawString(lx + 20, ly, k); lx += 70
+        c.setFillColor(col(MUTED)); c.setFont(F, 7)
+        c.drawString(gx, ly - 14, 'Werte "<" (unter Bestimmungsgrenze) und leere Felder werden nicht gezeichnet.')
     # --- Spurenelemente rechts oben ---
     x0 = L + gw + 24; w = Rr - x0
     c.setFillColor(col(GREEN)); c.rect(x0, top - 18, w, 18, stroke=0, fill=1)
