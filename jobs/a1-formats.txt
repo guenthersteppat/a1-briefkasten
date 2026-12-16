@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+python3 - <<'PY'
+import sqlite3
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+print('profiles',c.execute("select laboratory,coalesce(report_profile,'-'),count(*) from pilot_eligible_sample group by 1,2 order by 3 desc").fetchall())
+print('kinds',c.execute("select coalesce(kind,'-'),coalesce(family,'-'),count(*) from pilot_eligible_sample group by 1,2 order by 3 desc limit 20").fetchall())
+print('no results',c.execute("select count(*) from pilot_eligible_sample e where not exists(select 1 from result r where r.sample_id=e.sample_id and r.source_document_id=e.source_id and r.release_status='released')").fetchone())
+PY
+echo FORMATS DONE
