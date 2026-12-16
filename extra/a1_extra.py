@@ -141,6 +141,25 @@ class H(BaseHTTPRequestHandler):
                 if um.get('owner_id') and not prefs.get('betreuer_id'): prefs['betreuer_id'] = um['owner_id']
                 search = me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True)
                 return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id'))})
+            if p == '/x/api/pdf':
+                lab = g('lab') or 'ALS'
+                if lab not in ('ALS', 'K&W') or not g('id') or not g('sample'): return self.send(400, {'error': 'scope'})
+                code = '/run/a1-pilot-release/code'
+                if code not in sys.path: sys.path.insert(0, code)
+                import pilot_scope, pilot_customer_pdf
+                if not pilot_customer_pdf.available(): return self.send(503, {'error': 'PDF-Dienst nicht verfuegbar'})
+                c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
+                try: out, _url, _ok = pilot_scope.detail(c, g('id'), g('sample'), lab, '')
+                finally: c.close()
+                if out is None: return self.send(404, {'error': 'nicht gefunden'})
+                pdf = pilot_customer_pdf.render_pdf(out)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
+                fn = re.sub(r'[^A-Za-z0-9._-]', '_', 'A1_' + str(out['document'].get('external_sample_id') or g('sample')))[:80] + '.pdf'
+                self.send_header('Content-Disposition', 'inline; filename="' + fn + '"')
+                self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
+                if self.command != 'HEAD': self.wfile.write(pdf)
+                return
             if p == '/x/api/owners':
                 return self.send(200, [{'id': a, 'label': b} for a, b in owner_maps()[3]])
             if p == '/x/api/tracking':

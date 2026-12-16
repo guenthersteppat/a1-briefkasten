@@ -218,7 +218,7 @@ async function analyse(id,sample,lab){
    <button class="btn ghost sm" onclick="history.back()">← zurück</button>
    <div style="margin:12px 0 10px"><div class="ttl" style="font-size:20px">${esc(doc.label||doc.customer_key)}</div><div class="sub">${esc(doc.customer_key)} · ${esc(doc.plant_label||'')} · ${esc(doc.point_label||'')} · Probe ${esc(doc.external_sample_id||'')} · Bericht ${esc(doc.source_report_no||'')} vom ${fmt(doc.report_date)}</div></div>
    <div class="ampel ${ev.state}"><div class="lights"><div class="l r"></div><div class="l y"></div><div class="l g"></div></div><div><b>${label}</b>${esc(sub)}</div></div>
-   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/api/export?${q}">📄 PDF-Bericht</a><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/x/api/pdf?${q}" target="_blank" rel="noopener">📄 PDF-Bericht</a><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
    <div class="card"><table><thead><tr><th>Parameter</th><th>Wert</th><th>Einheit</th><th>Bezug</th></tr></thead><tbody>
    ${res.map(r=>{const s=hitIdx.get(r);return `<tr class="${s==='rot'?'hit-r':s==='gelb'?'hit-y':''}"><td>${esc(r.parameter_raw)}</td><td class="v">${esc(r.raw)}</td><td>${esc(r.unit_raw||'')}</td><td class="sub">${esc(r.basis||'')}</td></tr>`}).join('')}
    </tbody></table></div>
