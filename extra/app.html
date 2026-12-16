@@ -168,8 +168,8 @@ async function home(tab){
   V().innerHTML=`<div class="hero"><h1>${head}</h1><p>Wir behalten jede Probe für dich im Blick – vom Labor bis ins Portal.</p>
    <div class="kpis">${[['unterwegs','unterwegs'],['neu','neu da'],['nachfassen','nachfassen'],['alle','gesamt']].map(([k,l])=>`<div class="kpi ${STATE.tab===k?'on':''}" onclick="home('${k}')"><b>${c[k]}</b><small>${l}</small></div>`).join('')}</div></div>
    <div class="wrap"><div class="bar">${ownerSel}
-    <button class="chip ${STATE.sort==='ergebnis'?'on':''}" onclick="STATE.sort='ergebnis';home()">nach Ergebnis</button>
-    <button class="chip ${STATE.sort==='eingang'?'on':''}" onclick="STATE.sort='eingang';home()">nach Abgabe</button>
+    <button class="chip ${STATE.sort==='ergebnis'?'on':''}" onclick="STATE.sort='ergebnis';home()" title="Datum, an dem das Laborergebnis da war – neueste zuerst">Neueste Ergebnisse zuerst</button>
+    <button class="chip ${STATE.sort==='eingang'?'on':''}" onclick="STATE.sort='eingang';home()" title="Datum, an dem die Probe im Labor eingegangen ist">nach Laboreingang</button>
     <button class="chip ${STATE.sort==='probenahme'?'on':''}" onclick="STATE.sort='probenahme';home()">nach Probenahme</button>
     <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
     <div class="grid2">${p.slice(0,120).map(card).join('')||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}</div>
