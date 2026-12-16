@@ -98,7 +98,30 @@ def history(db, doc, lab, n=9):
         WHERE sampling_point_id=? AND (laboratory=? OR ?) AND sample_id<>? AND coalesce(sampled_at,report_date)<=coalesce(?,?)
         ORDER BY coalesce(sampled_at,report_date) DESC LIMIT ?""",
         (point, lab, 1 if HIST_ANY_LAB else 0, doc['sample_id'], doc.get('sampled_at'), doc.get('report_date'), n)).fetchall()
-    return [dict(r) for r in rows]
+    rows = [dict(r) for r in rows]
+    if len(rows) < n and doc.get('customer_key'):
+        # Fallback: gleiche Kundennummer + gleiche Probenstelle (normalisierter Name), auch über andere Berichtsnummern
+        def nb(x):
+            x = re.sub(r'f\d{5}', '', str(x or '').lower()); x = re.sub(r'\(.*?\)', '', x)
+            x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
+            x = re.sub(r'^s?\d{5}', '', x); return re.sub(r'[^a-z0-9]', '', x)
+        key = nb(doc.get('point_label') or doc.get('sample_label'))
+        have = {r['sample_id'] for r in rows} | {doc['sample_id']}
+        if key:
+            try:
+                cand = db.execute("""SELECT source_id,sample_id,external_sample_id,sampled_at,report_date,laboratory,point_label,sample_label FROM pilot_eligible_sample
+                    WHERE customer_key=? AND (laboratory=? OR ?) AND coalesce(sampled_at,report_date)<=coalesce(?,?)
+                    ORDER BY coalesce(sampled_at,report_date) DESC LIMIT 200""",
+                    (doc['customer_key'], lab, 1 if HIST_ANY_LAB else 0, doc.get('sampled_at'), doc.get('report_date'))).fetchall()
+            except Exception:
+                cand = []
+            for r in cand:
+                r = dict(r)
+                if r['sample_id'] in have or nb(r.get('point_label') or r.get('sample_label')) != key: continue
+                rows.append(r); have.add(r['sample_id'])
+                if len(rows) >= n: break
+        rows.sort(key=lambda r: (r.get('sampled_at') or r.get('report_date') or ''), reverse=True)
+    return rows
 
 
 def render(db, source_id, sample_id, lab):
