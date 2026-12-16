@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+curl -s -o /tmp/k.pdf -w 'HTTP %{http_code} %{size_download}\n' --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/kwpdf?probe=26-156981-04"
+curl -s --unix-socket $X -H 'Remote-User: jochen.blinn' -H 'Remote-Groups: a1-management' "http://x/x/api/tracking?owner=jochen-blinn" | python3 -c "import json,sys;d=json.load(sys.stdin)['proben'];print('jochen',len(d),'mit Werten',sum(1 for p in d if p.get('kw')))"
+journalctl -u a1-extra -n 5 --no-pager | tail -3
+echo PDFB64-BEGIN; base64 -w0 /tmp/k.pdf; echo; echo PDFB64-END; rm -f /tmp/k.pdf

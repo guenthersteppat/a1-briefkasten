@@ -75,9 +75,11 @@ def owner_maps():
     return own, lab, elig, owners
 
 def build_tracking(owner_filter):
-    t = tracking_data(); own, lab, elig, _ = owner_maps(); out = []
+    t = tracking_data(); own, lab, elig, owners_list = owner_maps(); out = []
     for s in t.get('proben', []):
         k = s.get('kunde'); o = own.get(k, (None, None))
+        if s.get('betreuer_override'):
+            o = (s['betreuer_override'], next((b for a, b in owners_list if a == s['betreuer_override']), s['betreuer_override']))
         if owner_filter and o[0] != owner_filter:
             continue
         st = s.get('status'); e = elig.get(s.get('probe'))
@@ -182,7 +184,26 @@ class H(BaseHTTPRequestHandler):
                     m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
                     for k, (v, u) in x['kw'].items():
                         m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
-                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], item.get('werte_labor') or 'K&W')
+                # Verlauf: gleiche Kundennummer + gleicher Behälter, gleiches Labor, aus der Portal-Datenbank ergänzen
+                def nb(x):
+                    x = re.sub(r'f\d{5}', '', str(x or '').lower()); x = re.sub(r'\(.*?\)', '', x)
+                    x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
+                    x = re.sub(r'^s?\d{5}', '', x); return re.sub(r'[^a-z0-9]', '', x)
+                key = nb(item.get('behaelter')); lbm = item.get('werte_labor') or 'K&W'
+                for x in tracking_data().get('proben', []):
+                    if x.get('kw') and str(x.get('kunde')) == str(item.get('kunde')) and nb(x.get('behaelter')) == key:
+                        m.execute('update pilot_eligible_sample set sampling_point_id=? where sample_id=?', ('HIST-' + key, x['probe']))
+                if lbm == 'ALS' and key:
+                    c2 = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c2.row_factory = sqlite3.Row
+                    try:
+                        for r in c2.execute("select * from pilot_eligible_sample where customer_key=? and laboratory='ALS'", (str(item.get('kunde')),)).fetchall():
+                            if nb(r['point_label'] or r['sample_label']) != key: continue
+                            sid = 'DB' + str(r['sample_id'])
+                            m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, 'ALS', r['external_sample_id'], r['sampled_at'], r['report_date'], 'HIST-' + key, r['label'], r['customer_key'], r['sample_label'], r['point_label'], 'Gärprobe', 'F', r['source_report_no']))
+                            for q in c2.execute("select parameter_raw,raw,unit_raw,basis,method from result where sample_id=? and source_document_id=? and release_status='released'", (r['sample_id'], r['source_id'])):
+                                m.execute('insert into result values(?,?,?,?,?,?,?,?)', (q['parameter_raw'], q['raw'], q['unit_raw'], q['basis'], q['method'], sid, 'D' + sid, 'released'))
+                    finally: c2.close()
+                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], lbm)
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
                 self.send_header('Content-Disposition', 'inline; filename="KW_' + re.sub(r'[^A-Za-z0-9-]', '_', item['probe']) + '.pdf"')
