@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Read-only: list customer keys + labels from approved DB (output returns encrypted). Mode: status
+python3 - <<'PY'
+import sqlite3,json
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+rows=c.execute('select customer_key,label from customer').fetchall()
+print('CUSTJSON',json.dumps(rows,ensure_ascii=False))
+PY
