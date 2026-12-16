@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Read-only: find Jascha's customers and render their latest SaM PDFs; output zip base64 (encrypted by runner)
+set -u
+mkdir -p /tmp/jz && rm -f /tmp/jz/*
+python3 - <<'PY'
+import sqlite3,sys,re
+sys.path.insert(0,'/opt/a1-extra'); sys.path.insert(0,'/run/a1-pilot-release/code')
+import a1_v5pdf
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True); c.row_factory=sqlite3.Row
+names=['Kilver','Müller','Stuckenberg','Middendorf','Büngern','Bungern','Egger','Barlach']
+print('OWNER jascha customers:',[ (r[0],r[1]) for r in c.execute("select o.customer_key,cu.label from pilot_customer_owner o left join customer cu on cu.customer_key=o.customer_key where o.owner_id='jascha-stegemann'")])
+seen=set()
+for n in names:
+    rows=c.execute("select source_id,sample_id,laboratory,label,customer_key,external_sample_id,sampled_at,report_date,kind,owner_id from pilot_eligible_sample where label like ? order by report_date desc",('%'+n+'%',)).fetchall()
+    print('NAME',n,'hits',len(rows),[(r['label'],r['external_sample_id'],r['report_date'],r['kind'],r['owner_id']) for r in rows[:6]])
+    for r in rows:
+        if r['report_date']<'2026-11-01' or r['source_id']+r['sample_id'] in seen: continue
+        seen.add(r['source_id']+r['sample_id'])
+        pdf=a1_v5pdf.render(c,r['source_id'],r['sample_id'],r['laboratory'])
+        fn=re.sub(r'[^A-Za-z0-9._-]','_',f"{r['customer_key']}_{r['label']}_{r['external_sample_id']}")[:90]+'.pdf'
+        open('/tmp/jz/'+fn,'wb').write(pdf)
+print('PDFS',len(seen))
+PY
+cd /tmp/jz && ls | head -40 && zip -q -9 /tmp/jz.zip *.pdf 2>/dev/null; ls -l /tmp/jz.zip 2>/dev/null
+echo ZIPB64-BEGIN; base64 -w0 /tmp/jz.zip 2>/dev/null; echo; echo ZIPB64-END
+rm -rf /tmp/jz /tmp/jz.zip
