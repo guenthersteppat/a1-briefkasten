@@ -116,7 +116,7 @@ tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
 const PHONE='+49 1575 9595 687'; // Guntis
 const ST=['angemeldet','im Labor','in Analyse','Ergebnis da','im Portal'];
 const ICO=['📝','🧪','🔬','📊','✅'];
-let ME=null, TR=null, OWNERS=[], STATE={owner:'',sort:'eingang',q:'',tab:'unterwegs'}, CRIT=null;
+let ME=null, TR=null, OWNERS=[], STATE={owner:'',sort:'ergebnis',q:'',tab:'unterwegs'}, CRIT=null;
 const $=s=>document.querySelector(s), V=()=>$('#view');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=d=>d?new Date(d+'T00:00').toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'2-digit'}):'–';
@@ -149,8 +149,8 @@ function card(s){
 function filtered(){
   let p=TR.proben.slice();
   if(STATE.q){const q=STATE.q.toLowerCase();p=p.filter(s=>[s.kunde,s.kunde_name,s.behaelter,s.probe,s.auftrag,s.betreuer].join(' ').toLowerCase().includes(q))}
-  const k=STATE.sort==='probenahme'?'probenahme':'eingang';
-  p.sort((a,b)=>(b[k]||'').localeCompare(a[k]||''));return p;
+  const k=STATE.sort==='probenahme'?'probenahme':STATE.sort==='ergebnis'?'berichtsdatum':'eingang';
+  p.sort((a,b)=>(b[k]||'').localeCompare(a[k]||'')||(b.eingang||'').localeCompare(a.eingang||''));return p;
 }
 function counts(p){const c={unterwegs:0,neu:0,nachfassen:0,alle:p.length};const lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
   p.forEach(s=>{if(s.stufe<4)c.unterwegs++;if(s.nachfassen)c.nachfassen++;if(s.stufe>=4&&(s.berichtsdatum||'')>=lim)c.neu++});return c}
@@ -168,6 +168,7 @@ async function home(tab){
   V().innerHTML=`<div class="hero"><h1>${head}</h1><p>Wir behalten jede Probe für dich im Blick – vom Labor bis ins Portal.</p>
    <div class="kpis">${[['unterwegs','unterwegs'],['neu','neu da'],['nachfassen','nachfassen'],['alle','gesamt']].map(([k,l])=>`<div class="kpi ${STATE.tab===k?'on':''}" onclick="home('${k}')"><b>${c[k]}</b><small>${l}</small></div>`).join('')}</div></div>
    <div class="wrap"><div class="bar">${ownerSel}
+    <button class="chip ${STATE.sort==='ergebnis'?'on':''}" onclick="STATE.sort='ergebnis';home()">nach Ergebnis</button>
     <button class="chip ${STATE.sort==='eingang'?'on':''}" onclick="STATE.sort='eingang';home()">nach Abgabe</button>
     <button class="chip ${STATE.sort==='probenahme'?'on':''}" onclick="STATE.sort='probenahme';home()">nach Probenahme</button>
     <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
