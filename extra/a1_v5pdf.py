@@ -109,7 +109,9 @@ def render(db, source_id, sample_id, lab):
     c = canvas.Canvas(buf, pagesize=(W, H))
     c.setTitle('SaM-Power Auswertung ' + str(doc.get('source_report_no') or ''))
     c.setAuthor('SaM-Power GmbH')
-    pages = 2
+    used0 = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p_ in SPUREN for a in p_}
+    has2 = any(pick(cur, p_) for p_ in SPUREN) or any(norm(r['parameter_raw']) not in used0 for r in cur)
+    pages = 2 if has2 else 1
     cust = doc.get('label') or doc.get('customer_key') or ''
     probe = doc.get('sample_label') or doc.get('point_label') or doc.get('external_sample_id') or ''
 
@@ -220,6 +222,8 @@ def render(db, source_id, sample_id, lab):
         for t in simpleSplit('; '.join(meth), F, 7.2, Rr - L)[:3]:
             yy -= 10; c.drawString(L, yy, t)
     footer(1); c.showPage()
+    if not has2:
+        c.save(); return buf.getvalue()
 
     # ---------- Seite 2: Spurenelemente + weitere Werte ----------
     header(2)
