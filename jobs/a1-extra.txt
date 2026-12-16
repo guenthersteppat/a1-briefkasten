@@ -3,7 +3,9 @@
 set -u
 umask 022
 MODE=${1:-status}
-G=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/main
+SHA=$(curl -fsS -H "Accept: application/vnd.github.sha" https://api.github.com/repos/guenthersteppat/a1-briefkasten/commits/main) || SHA=main
+G=https://raw.githubusercontent.com/guenthersteppat/a1-briefkasten/$SHA
+echo "src $SHA"
 RUN=/run/a1-pilot-release; CADDY=$RUN/a1-pilot-web.service.caddy; PERSIST=/root/a1stage/a1-persist2.txt
 E=/etc/a1-extra; O=/opt/a1-extra; T=$(date +%s)
 fetch(){ curl -fsS -o "$2" "$G/$1?t=$T" || { echo "DL FAIL $1"; exit 2; }; }
