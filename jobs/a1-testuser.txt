@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Create 2 test accounts (Betreuer view / Innendienst view) (role a1-management, default owner filter, no search). Modes: apply|status|rollback
+set -u; umask 077
+MODE=${1:-status}
+DB=/var/lib/a1-pilot-data/approved.sqlite; META=/var/lib/a1-pilot-data/manifest.json
+ACFG=/etc/a1-authelia/configuration.yml; AUSERS=/etc/a1-authelia/users.json
+BAK=/root/a1stage/bak-testuser; XU=/etc/a1-extra/users.json
+die(){ echo "FAIL: $*"; exit 2; }
+LIST="test.betreuer|Test Betreuer (Ansicht Vertrieb)|jochen-blinn
+test.innendienst|Test Innendienst (Ansicht Labor/Innendienst)|-"
+status(){
+  python3 - <<PY
+import json,sqlite3
+u=json.load(open('$AUSERS'))['users']; print('authelia users',len(u),sorted(k for k,v in u.items() if not v.get('disabled')))
+c=sqlite3.connect('file:$DB?mode=ro',uri=True); print('principals',c.execute('select role_group,count(*) from pilot_principal where active=1 group by 1').fetchall())
+try: print('extra users.json',len(json.load(open('$XU'))))
+except Exception as e: print('extra users.json missing')
+PY
+  ls /root/a1-totp/*.png 2>/dev/null | wc -l | sed 's/^/totp png /'; ls /root/a1-startzugang-*.txt | wc -l | sed 's/^/startzugang /'
+}
+case "$MODE" in
+status) status; exit 0;;
+rollback) L=$(ls -1d $BAK/* 2>/dev/null | tail -1); [ -n "$L" ] || die "no backup"
+  cp -a $L/users.json $AUSERS; cp -a $L/approved.sqlite $DB; cp -a $L/manifest.json $META; [ -f $L/xusers.json ] && cp -a $L/xusers.json $XU || rm -f $XU
+  chown 997:985 $AUSERS; chmod 600 $AUSERS; systemctl restart a1-authelia a1-pilot-app a1-extra; echo ROLLBACK DONE; exit 0;;
+apply) ;;
+*) die "mode";;
+esac
+TS=$(date +%Y%m%d-%H%M%S); mkdir -p $BAK/$TS
+cp -a $AUSERS $BAK/$TS/users.json; cp -a $DB $BAK/$TS/approved.sqlite; cp -a $META $BAK/$TS/manifest.json; [ -f $XU ] && cp -a $XU $BAK/$TS/xusers.json
+mkdir -p /root/a1-totp
+echo "$LIST" | while IFS='|' read -r U N O; do
+  if ! python3 -c "import json,sys;sys.exit(0 if '$U' in json.load(open('$AUSERS'))['users'] else 1)"; then
+    PW=$(tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom | head -c 14)
+    PH=$(authelia crypto hash generate argon2 --password "$PW" 2>/dev/null | sed -n 's/^Digest: //p' | head -n1)
+    case "$PH" in '$argon2id$'*) ;; *) die "hash $U";; esac
+    A1_PH="$PH" A1_U="$U" A1_N="$N" python3 - "$AUSERS" <<'PY' || die "add $U"
+import json,os,sys
+p=sys.argv[1]; d=json.load(open(p))
+d['users'][os.environ['A1_U']]={'disabled':False,'displayname':os.environ['A1_N'],'password':os.environ['A1_PH'],'email':os.environ['A1_U']+'@pilot.invalid','groups':['a1-management','pilot-general']}
+json.dump(d,open(p+'.new','w'),indent=2); os.replace(p+'.new',p)
+PY
+    printf 'Benutzer: %s\nName: %s\nStartpasswort: %s\n' "$U" "$N" "$PW" > /root/a1-startzugang-$U.txt; chmod 600 /root/a1-startzugang-$U.txt; unset PW PH
+    echo "added $U"
+  else echo "exists $U"; fi
+done
+python3 - "$DB" "$META" "$XU" <<PY || die "principal/xusers"
+import sqlite3,sys,json,hashlib,datetime,os
+db,meta,xu=sys.argv[1:4]
+L=[l.split('|') for l in '''$LIST'''.strip().splitlines()]
+now=datetime.datetime.utcnow().isoformat(timespec='seconds')+'Z'
+c=sqlite3.connect(db)
+for u,n,o in L:
+    if not c.execute('select 1 from pilot_principal where principal_id=?',(u,)).fetchone():
+        c.execute('INSERT INTO pilot_principal(principal_id,role_group,owner_id,active,source_ref,verified_by,verified_at) VALUES(?,?,NULL,1,?,?,?)',(u,'a1-management','betreuer-'+o,'guntis',now))
+    else: c.execute("UPDATE pilot_principal SET active=1,role_group='a1-management' WHERE principal_id=?",(u,))
+c.commit(); c.close()
+m=json.load(open(meta)); m['snapshot_sha256']=hashlib.sha256(open(db,'rb').read()).hexdigest(); json.dump(m,open(meta+'.new','w'),indent=2); os.replace(meta+'.new',meta)
+x={}
+try: x=json.load(open(xu))
+except Exception: pass
+for u,n,o in L: x[u]={'name':n,'owner_id':(None if o=='-' else o),'search':(o=='-'),'test':True}
+for u,n,o,s in [('jennifer.bunk','Jennifer Bunk','jennifer-bunk',False),('jochen.blinn','Jochen Blinn','jochen-blinn',False),('manuel.rathje','Manuel Rathje','manuel-rathje',True),('daniel.gottschalk','Daniel Gottschalk','daniel-gottschalk',True)]:
+    x.setdefault(u,{}).update({'name':n,'owner_id':o,'search':s})
+for u,n in [('guntis','Guntis Steppat'),('bettina.frauz','Bettina Frauz'),('jan.nottorf','Jan Nottorf'),('dennis.wiens','Dennis Wiens'),('daniel.toedter','Daniel Tödter'),('simone.buchlij','Simone Buchlij'),('johannes.boehmer','Johannes Boehmer')]:
+    x.setdefault(u,{}).update({'name':n})
+json.dump(x,open(xu,'w'),ensure_ascii=False,indent=1); os.chmod(xu,0o644)
+print('principals+xusers ok',len(x))
+PY
+echo "$LIST" | while IFS='|' read -r U N O; do
+  [ -s /root/a1-totp/$U.txt ] || { authelia storage user totp generate $U --config $ACFG --path /root/a1-totp/$U.png > /root/a1-totp/$U.txt 2>&1 && echo "totp $U ok" || echo "totp $U FAIL"; }
+done
+chown 997:985 $ACFG $AUSERS; chmod 640 $ACFG; chmod 600 $AUSERS; chown -R 997:985 /var/lib/a1-authelia
+systemctl restart a1-authelia a1-pilot-app a1-extra; sleep 3
+systemctl is-active a1-authelia a1-pilot-app a1-extra | tr '\n' ' '; echo
+status
+echo TESTUSER APPLY PASS
