@@ -178,10 +178,11 @@ class H(BaseHTTPRequestHandler):
                 for x in tracking_data().get('proben', []):
                     if not x.get('kw'): continue
                     pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
-                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, 'K&W', pn, x.get('probenahme'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), 'Gärprobe', 'F', 'K&W/NESLab ' + pn))
+                    lb = x.get('werte_labor') or 'K&W'
+                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
                     for k, (v, u) in x['kw'].items():
-                        m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', 'K&W/NESLab', pn, 'D' + pn, 'released'))
-                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], 'K&W')
+                        m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
+                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], item.get('werte_labor') or 'K&W')
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
                 self.send_header('Content-Disposition', 'inline; filename="KW_' + re.sub(r'[^A-Za-z0-9-]', '_', item['probe']) + '.pdf"')
