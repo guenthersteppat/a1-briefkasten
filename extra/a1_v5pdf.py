@@ -117,7 +117,7 @@ def history(db, doc, lab, n=9):
                 cand = []
             for r in cand:
                 r = dict(r)
-                if r['sample_id'] in have or nb(r.get('point_label') or r.get('sample_label')) != key: continue
+                if r['sample_id'] in have or (r.get('external_sample_id') and r.get('external_sample_id') == doc.get('external_sample_id')) or nb(r.get('point_label') or r.get('sample_label')) != key: continue
                 rows.append(r); have.add(r['sample_id'])
                 if len(rows) >= n: break
         rows.sort(key=lambda r: (r.get('sampled_at') or r.get('report_date') or ''), reverse=True)
