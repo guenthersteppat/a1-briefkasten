@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Read-only readiness check for many users tomorrow. Mode: status
+set -u
+X=/run/a1-extra/extra.sock; A=/run/a1-pilot-sock/portal.sock
+echo "== services $(systemctl is-active a1-pilot-app a1-pilot-web a1-authelia a1-extra a1-runner.timer caddy 2>/dev/null | tr '\n' ' ')"
+echo "== mem $(free -m | awk '/Mem/{print $3"/"$2" MB"}') load $(cut -d' ' -f1-3 /proc/loadavg) disk $(df -h / | awk 'NR==2{print $5}') cpus $(nproc)"
+echo "== errors last 24h:"
+for s in a1-extra a1-pilot-app a1-pilot-web a1-authelia; do echo "  $s $(journalctl -u $s --since '-24h' -p err --no-pager -q 2>/dev/null | wc -l) err; letzte: $(journalctl -u $s --since '-24h' -p err --no-pager -q 2>/dev/null | tail -1 | cut -c1-160)"; done
+python3 - <<'PY'
+import json,subprocess,time,collections
+X='/run/a1-extra/extra.sock'
+users=json.load(open('/etc/a1-extra/users.json'))
+def get(u,g,path):
+    t=time.time()
+    r=subprocess.run(['curl','-s','-o','/tmp/r.json','-w','%{http_code}','--max-time','30','--unix-socket',X,'-H','Remote-User: '+u,'-H','Remote-Groups: '+g,'http://a1-analytik.sampower.de'+path],capture_output=True,text=True)
+    dt=time.time()-t
+    try: d=json.load(open('/tmp/r.json'))
+    except Exception: d=None
+    return r.stdout,dt,d
+print('== Ansicht je Benutzer (Standardfilter wie beim Einloggen)')
+for u,m in sorted(users.items()):
+    g='a1-admin' if u=='guntis' else 'a1-management'
+    code,dt,me=get(u,g,'/x/api/me')
+    own=(me or {}).get('prefs',{}).get('betreuer_id') or m.get('owner_id')
+    path='/x/api/tracking'+('?owner='+own if own else '')
+    code2,dt2,tr=get(u,g,path)
+    pr=(tr or {}).get('proben',[]) if isinstance(tr,dict) else []
+    st=collections.Counter(p.get('stufe') for p in pr)
+    kw=sum(1 for p in pr if p.get('kw'))
+    print(f"  {u:24s} me={code} {dt:.2f}s tracking={code2} {dt2:.2f}s n={len(pr):4d} mitWerten={kw:3d} stufen={dict(st)} owner={own}")
+PY
+echo "== Last: 30 parallele Abrufe tracking + Startseite"
+start=$(date +%s.%N)
+for i in $(seq 1 30); do curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 30 --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://a1-analytik.sampower.de/x/api/tracking & done > /tmp/par.txt; wait
+end=$(date +%s.%N)
+sort /tmp/par.txt | awk '{c[$1]++; t+=$2; if($2>m)m=$2} END{for(k in c) printf "  code %s x%d ",k,c[k]; printf " avg %.2fs max %.2fs\n",t/NR,m}'
+echo "  gesamt $(echo "$end - $start" | bc)s"
+for p in / /x/app /klassisch; do echo "  $p $(curl -s -o /dev/null -w '%{http_code} %{time_total}' --max-time 30 --unix-socket $X -H 'Remote-User: patrick.otten' -H 'Remote-Groups: a1-management' http://a1-analytik.sampower.de$p)"; done
+echo "== public $(curl -s -o /dev/null -w '%{http_code} %{time_total}' https://a1-analytik.sampower.de/ --max-time 20)"
+echo "== cert $(echo | openssl s_client -connect a1-analytik.sampower.de:443 -servername a1-analytik.sampower.de 2>/dev/null | openssl x509 -noout -enddate)"
+echo "== Snapshot-Historie (für mehr Verlauf):"
+python3 - <<'PY'
+import sqlite3,glob,os
+snaps=sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'),key=os.path.getmtime)
+print('  snapshots',[(os.path.basename(s),os.path.getsize(s)//1024//1024) for s in snaps[-3:]])
+if snaps:
+    s=sqlite3.connect('file:'+snaps[-1]+'?mode=ro',uri=True)
+    print('  tables',[r[0] for r in s.execute("select name from sqlite_master where type in('table','view')")][:30])
+    for t in ('sample','document','result','customer'):
+        try: print('  ',t,s.execute(f'select count(*) from {t}').fetchone()[0],[r[1] for r in s.execute(f'pragma table_info({t})')][:18])
+        except Exception as e: print('  ',t,'ERR',e)
+    a=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+    print('  approved eligible',a.execute('select laboratory,count(*),min(coalesce(sampled_at,report_date)) from pilot_eligible_sample group by 1').fetchall())
+    try: print('  snapshot sample date range by lab',s.execute('select laboratory,count(*),min(sampled_at),max(sampled_at) from sample group by 1').fetchall()[:10])
+    except Exception as e: print('  range ERR',e)
+PY
+rm -f /tmp/r.json /tmp/par.txt
+echo READY CHECK DONE
