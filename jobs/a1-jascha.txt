@@ -21,6 +21,6 @@ for n in names:
         open('/tmp/jz/'+fn,'wb').write(pdf)
 print('PDFS',len(seen))
 PY
-cd /tmp/jz && ls | head -40 && zip -q -9 /tmp/jz.zip *.pdf 2>/dev/null; ls -l /tmp/jz.zip 2>/dev/null
+cd /tmp/jz && ls | head -40 && tar czf /tmp/jz.zip *.pdf; ls -l /tmp/jz.zip
 echo ZIPB64-BEGIN; base64 -w0 /tmp/jz.zip 2>/dev/null; echo; echo ZIPB64-END
 rm -rf /tmp/jz /tmp/jz.zip
