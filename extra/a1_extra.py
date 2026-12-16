@@ -147,12 +147,20 @@ class H(BaseHTTPRequestHandler):
                 code = '/run/a1-pilot-release/code'
                 if code not in sys.path: sys.path.insert(0, code)
                 import pilot_scope, pilot_customer_pdf
-                if not pilot_customer_pdf.available(): return self.send(503, {'error': 'PDF-Dienst nicht verfuegbar'})
                 c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
-                try: out, _url, _ok = pilot_scope.detail(c, g('id'), g('sample'), lab, '')
+                try:
+                    if g('format') == 'einzel':
+                        out, _url, _ok = pilot_scope.detail(c, g('id'), g('sample'), lab, '')
+                        pdf = pilot_customer_pdf.render_pdf(out) if out else None
+                    else:
+                        sys.path.insert(0, '/opt/a1-extra')
+                        import a1_v5pdf
+                        pdf = a1_v5pdf.render(c, g('id'), g('sample'), lab)
+                        out = {'document': {'external_sample_id': g('sample')}}
+                        r = c.execute('select external_sample_id from pilot_eligible_sample where source_id=? and sample_id=?', (g('id'), g('sample'))).fetchone()
+                        if r: out['document']['external_sample_id'] = r[0]
                 finally: c.close()
-                if out is None: return self.send(404, {'error': 'nicht gefunden'})
-                pdf = pilot_customer_pdf.render_pdf(out)
+                if not pdf: return self.send(404, {'error': 'nicht gefunden'})
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
                 fn = re.sub(r'[^A-Za-z0-9._-]', '_', 'A1_' + str(out['document'].get('external_sample_id') or g('sample')))[:80] + '.pdf'

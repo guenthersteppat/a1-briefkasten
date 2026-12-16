@@ -22,6 +22,7 @@ case "$MODE" in
  apply)
   mkdir -p $E/static $O /root/a1stage/extra-bak
   cp -a $CADDY /root/a1stage/extra-bak/caddy; cp -a $PERSIST /root/a1stage/extra-bak/persist
+  fetch extra/a1_v5pdf.py $O/a1_v5pdf.py.new && python3 -m py_compile $O/a1_v5pdf.py.new && mv $O/a1_v5pdf.py.new $O/a1_v5pdf.py && chmod 644 $O/a1_v5pdf.py
   fetch extra/a1_extra.py $O/a1_extra.py.new && python3 -m py_compile $O/a1_extra.py.new && mv $O/a1_extra.py.new $O/a1_extra.py
   fetch extra/app.html $E/app.html
   for f in logo.png favicon.ico icon-192.png icon-512.png apple-touch-icon.png manifest.webmanifest; do fetch extra/static/$f $E/static/$f; done

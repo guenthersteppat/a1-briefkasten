@@ -1,0 +1,267 @@
+"""SaM-Auswertung im alten Querformat (v5-Stil): Seite 1 Verlaufstabelle, Seite 2 Spurenelemente + weitere Werte.
+Nur freigegebene Werte aus approved.sqlite (read-only). '<' und leere Werte werden nie zu 0."""
+from io import BytesIO
+from pathlib import Path
+import re
+
+CODE = Path('/run/a1-pilot-release/code')
+LOGO = Path('/etc/a1-extra/static/logo.png')
+GREEN, DARK, INK, MUTED, RULE = '#5B8C2A', '#3F6B1E', '#1E231C', '#5A6157', '#B9C4B0'
+
+# column: (header, unit hint, aliases)
+COLS = [
+    ('pH', '[-]', ('pH-Wert', 'pH')),
+    ('FOS', '', ('FOS (titr.)', 'FOS')),
+    ('TAC', '', ('Pufferkapazität', 'TAC')),
+    ('FOS/TAC', '[-]', ('FOS (titr.)/TAC', 'FOS/TAC')),
+    ('NH4-N', '', ('Ammonium-Stickstoff (NH4-N)', 'NH4-N')),
+    ('TS', '', ('Trockenrückstand (105°C)', 'TS', 'Trockensubstanz')),
+    ('oTS', '', ('organische Trockensubstanz (550°C)', 'oTS')),
+    ('ES', '', ('Essigsäure',)),
+    ('PS', '', ('Propionsäure',)),
+    ('iBS', '', ('iso-Buttersäure',)),
+    ('nBS', '', ('n-Buttersäure',)),
+    ('iVS', '', ('iso-Valeriansäure',)),
+    ('nVS', '', ('Valeriansäure', 'n-Valeriansäure')),
+    ('iCS', '', ('iso-Capronsäure',)),
+    ('nCS', '', ('Capronsäure', 'n-Capronsäure')),
+    ('HAc-Äq', '', ('Essigsäureäquivalent',)),
+]
+GROUPS = [('Basisbestimmung', 0, 5), ('TS/oTS', 5, 7), ('Säurespektrum', 7, 16)]
+SPUREN = [('Cobalt (Co)', 'Co'), ('Kupfer (Cu)', 'Cu'), ('Eisen (Fe)', 'Fe'), ('Mangan (Mn)', 'Mn'), ('Molybdän (Mo)', 'Mo'),
+          ('Nickel (Ni)', 'Ni'), ('Selen (Se)', 'Se'), ('Wolfram (W)', 'W'), ('Zink (Zn)', 'Zn'), ('Schwefel (S)', 'S')]
+
+
+def norm(s):
+    return re.sub(r'\s+', '', str(s or '').casefold())
+
+
+def date_de(v):
+    m = re.match(r'(\d{4})-(\d\d)-(\d\d)', str(v or ''))
+    return f'{m[3]}.{m[2]}.{m[1]}' if m else ''
+
+
+def fmt(raw):
+    s = str(raw or '').strip()
+    if not s:
+        return ''
+    m = re.fullmatch(r'([<>]?)\s*(-?\d+(?:[.,]\d+)?)', s)
+    if not m:
+        return s
+    pre, num = m[1], m[2].replace(',', '.')
+    try:
+        f = float(num)
+    except ValueError:
+        return s
+    dec = len(num.split('.')[1]) if '.' in num else 0
+    out = f'{f:,.{dec}f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+    return pre + out
+
+
+def results(db, sample_id, source_id):
+    return [dict(r) for r in db.execute(
+        "SELECT parameter_raw,raw,unit_raw,basis,method FROM result WHERE sample_id=? AND source_document_id=? AND release_status='released'",
+        (sample_id, source_id))]
+
+
+def pick(res, aliases):
+    keys = [norm(a) for a in aliases]
+    for k in keys:
+        for r in res:
+            if norm(r['parameter_raw']) == k:
+                return r
+    return None
+
+
+def history(db, doc, lab, n=9):
+    point = doc.get('sampling_point_id')
+    if not point:
+        return []
+    rows = db.execute("""SELECT source_id,sample_id,external_sample_id,sampled_at,report_date FROM pilot_eligible_sample
+        WHERE sampling_point_id=? AND laboratory=? AND sample_id<>? AND coalesce(sampled_at,report_date)<=coalesce(?,?)
+        ORDER BY coalesce(sampled_at,report_date) DESC LIMIT ?""",
+        (point, lab, doc['sample_id'], doc.get('sampled_at'), doc.get('report_date'), n)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def render(db, source_id, sample_id, lab):
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib import colors
+    from reportlab.pdfgen import canvas
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    try:
+        pdfmetrics.registerFont(TTFont('Carlito', str(CODE / 'Carlito_400Regular.ttf')))
+        pdfmetrics.registerFont(TTFont('Carlito-Bold', str(CODE / 'Carlito_700Bold.ttf')))
+        F, FB = 'Carlito', 'Carlito-Bold'
+    except Exception:
+        F, FB = 'Helvetica', 'Helvetica-Bold'
+    row = db.execute('SELECT * FROM pilot_eligible_sample WHERE source_id=? AND sample_id=? AND laboratory=?', (source_id, sample_id, lab)).fetchone()
+    if not row:
+        return None
+    doc = dict(row)
+    cur = results(db, sample_id, source_id)
+    hist = history(db, doc, lab)
+    hrows = [(h, results(db, h['sample_id'], h['source_id'])) for h in hist]
+    W, H = landscape(A4)
+    L, Rr = 34, W - 34
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=(W, H))
+    c.setTitle('SaM-Power Auswertung ' + str(doc.get('source_report_no') or ''))
+    c.setAuthor('SaM-Power GmbH')
+    pages = 2
+    cust = doc.get('label') or doc.get('customer_key') or ''
+    probe = doc.get('sample_label') or doc.get('point_label') or doc.get('external_sample_id') or ''
+
+    def col(hex_):
+        return colors.HexColor(hex_)
+
+    def header(pno):
+        c.setFillColor(col(INK)); c.setFont(FB, 10.5)
+        c.drawString(L, H - 40, 'Auswertung:'); c.drawString(L + 90, H - 40, str(doc.get('source_report_no') or ''))
+        c.setFont(F, 9.5); c.drawRightString(Rr, H - 40, f'Seite {pno} von {pages}')
+        c.setStrokeColor(col(INK)); c.setLineWidth(.8); c.line(L, H - 45, Rr, H - 45)
+        c.setFont(FB, 10); c.drawString(L, H - 64, str(cust)[:90])
+        if LOGO.is_file():
+            c.drawImage(str(LOGO), Rr - 150, H - 140, width=150, height=75, mask='auto', preserveAspectRatio=True)
+        c.setFont(FB, 8.5); c.drawString(Rr - 290, H - 86, 'SaM-Power GmbH')
+        c.setFont(F, 8.5)
+        for i, t in enumerate(['Schmiedestraße 9', '27419 Lengenbostel', 'Tel.: 04282 63 499-0', 'info@sam-power.de']):
+            c.drawString(Rr - 290, H - 98 - i * 11, t)
+        c.setFont(FB, 7.5); c.drawRightString(Rr, H - 150, 'Ganzheitliche Biogas-Prozess-Optimierung')
+        y = H - 120
+        pairs = [('Kundennummer:', doc.get('customer_key')), ('Probenbezeichnung:', probe),
+                 ('Prüfgegenstand:', doc.get('matrix') or doc.get('kind') or 'Gärprobe'), ('Probenahmedatum:', date_de(doc.get('sampled_at'))),
+                 ('Berichtsdatum:', date_de(doc.get('report_date'))), ('Labor:', lab)]
+        for i, (k, v) in enumerate(pairs):
+            x = L + (i % 2) * 190; yy = y - (i // 2) * 12
+            c.setFont(FB, 8.5); c.drawString(x, yy, k); c.setFont(F, 8.5); c.drawString(x + 82, yy, str(v or '')[:28])
+        c.setStrokeColor(col(GREEN)); c.setLineWidth(1.5); c.line(L, H - 160, Rr, H - 160)
+
+    def footer(pno):
+        c.setStrokeColor(col(RULE)); c.setLineWidth(.5); c.line(L, 34, Rr, 34)
+        c.setFont(F, 7); c.setFillColor(col(MUTED))
+        c.drawString(L, 24, f'SaM-Power GmbH · Auswertung · Laborbericht {doc.get("source_report_no") or ""} · ENTWURF – vor Weitergabe prüfen')
+        c.drawRightString(Rr, 24, f'Seite {pno} / {pages}')
+        c.setFillColor(col(INK))
+
+    # ---------- Seite 1: Verlaufstabelle ----------
+    header(1)
+    top = H - 178
+    probe_w, date_w, lab_w = 78, 52, 34
+    ncol = len(COLS)
+    vw = (Rr - L - probe_w - date_w - lab_w) / ncol
+    xs = [L, L + probe_w, L + probe_w + date_w] + [L + probe_w + date_w + i * vw for i in range(1, ncol + 1)]
+    lab_x = xs[-1]
+    # group bar
+    c.setFillColor(col(GREEN)); c.rect(L, top - 18, Rr - L, 18, stroke=0, fill=1)
+    c.setFillColor(colors.white); c.setFont(FB, 10)
+    c.drawCentredString(L + (probe_w + date_w) / 2, top - 13, 'Probe')
+    for name, a, b in GROUPS:
+        x0 = xs[2] + a * vw; x1 = xs[2] + b * vw
+        c.drawCentredString((x0 + x1) / 2, top - 13, name)
+        c.setStrokeColor(colors.white); c.setLineWidth(1); c.line(x0, top - 18, x0, top)
+    c.drawCentredString(lab_x + lab_w / 2, top - 13, 'Labor')
+    # header rows
+    units = {}
+    for i, (hd, uh, al) in enumerate(COLS):
+        r = pick(cur, al)
+        units[i] = uh or ('[' + (r['unit_raw'] or '') + ']' if r and r.get('unit_raw') else '[*]')
+    c.setFillColor(col(INK))
+    y = top - 30
+    c.setFont(FB, 7.6); c.drawCentredString(L + probe_w / 2, y, 'Proben-Nr.'); c.drawCentredString(xs[1] + date_w / 2, y, 'Datum')
+    c.setFont(F, 6.3); c.drawCentredString(xs[1] + date_w / 2, y - 9, 'Probenahme')
+    for i, (hd, uh, al) in enumerate(COLS):
+        cx = xs[2] + i * vw + vw / 2
+        c.setFont(FB, 7.6); c.drawCentredString(cx, y, hd)
+        c.setFont(F, 6.3); c.drawCentredString(cx, y - 9, units[i][:9])
+    c.setFont(FB, 7.6); c.drawCentredString(lab_x + lab_w / 2, y, 'Labor')
+    y -= 14
+    c.setStrokeColor(col(INK)); c.setLineWidth(.8); c.line(L, y, Rr, y)
+    rows = [(doc, cur, True)] + [(h, r, False) for h, r in hrows]
+    rh = 15
+    for k in range(max(10, len(rows))):
+        yy = y - (k + 1) * rh
+        c.setStrokeColor(col(RULE)); c.setLineWidth(.4); c.line(L, yy, Rr, yy)
+        if k >= len(rows):
+            continue
+        d, res, isnow = rows[k]
+        if isnow:
+            c.setFillColor(col('#EEF4E6')); c.rect(L, yy, Rr - L, rh, stroke=0, fill=1); c.setFillColor(col(INK))
+        c.setFont(FB if isnow else F, 7.8)
+        c.drawCentredString(L + probe_w / 2, yy + 4.5, str(d.get('external_sample_id') or '')[:16])
+        c.drawCentredString(xs[1] + date_w / 2, yy + 4.5, date_de(d.get('sampled_at') or d.get('report_date')))
+        for i, (hd, uh, al) in enumerate(COLS):
+            r = pick(res, al)
+            if r:
+                c.drawCentredString(xs[2] + i * vw + vw / 2, yy + 4.5, fmt(r['raw'])[:9])
+        c.drawCentredString(lab_x + lab_w / 2, yy + 4.5, lab)
+    # vertical lines
+    bottom = y - max(10, len(rows)) * rh
+    c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
+    for x in xs + [Rr]:
+        c.line(x, top - 18 if x in (L, Rr) else y + 26, x, bottom)
+    for name, a, b in GROUPS:
+        c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.line(xs[2] + a * vw, top - 18, xs[2] + a * vw, bottom)
+    c.line(lab_x, top - 18, lab_x, bottom); c.rect(L, bottom, Rr - L, top - bottom, stroke=1, fill=0)
+    yy = bottom - 14
+    c.setFont(FB, 8); c.drawString(L, yy, f'{len(rows) - 1} frühere Probe(n) derselben Probenahmestelle. * Originaleinheiten je Labor.')
+    yy -= 18; c.setFont(FB, 7.8); c.drawString(L, yy, 'Legende')
+    c.setFont(F, 7.2)
+    leg = ('pH = pH-Wert; FOS = flüchtige organische Säuren; TAC = Pufferkapazität; NH4-N = Ammoniumstickstoff; TS = Trockensubstanz; '
+           'oTS = organische Trockensubstanz; ES = Essigsäure; PS = Propionsäure; iBS/nBS = iso-/n-Buttersäure; iVS/nVS = iso-/n-Valeriansäure; '
+           'iCS/nCS = iso-/n-Capronsäure; HAc-Äq = Essigsäureäquivalent. Leere Felder = keine Werte vorhanden. "<" = unter Bestimmungsgrenze.')
+    from reportlab.lib.utils import simpleSplit
+    for t in simpleSplit(leg, F, 7.2, Rr - L):
+        yy -= 10; c.drawString(L, yy, t)
+    meth = sorted({(r['method'] or '') for r in cur if r.get('method')})
+    if meth:
+        yy -= 14; c.setFont(FB, 7.8); c.drawString(L, yy, 'Verwendete Methoden (laut Quelle)'); c.setFont(F, 7.2)
+        for t in simpleSplit('; '.join(meth), F, 7.2, Rr - L)[:3]:
+            yy -= 10; c.drawString(L, yy, t)
+    footer(1); c.showPage()
+
+    # ---------- Seite 2: Spurenelemente + weitere Werte ----------
+    header(2)
+    top = H - 180
+    x0, w = L, 380
+    c.setFillColor(col(GREEN)); c.rect(x0, top - 20, w, 20, stroke=0, fill=1)
+    c.setFillColor(colors.white); c.setFont(FB, 11); c.drawCentredString(x0 + w / 2, top - 14, 'Ergebnisse der Spurenelement-Analyse')
+    trace_hist = [(doc, cur)] + [(h, r) for h, r in hrows if any(pick(r, (lbl, sym)) for lbl, sym in SPUREN)][:2]
+    cw = [130, 50] + [(w - 180) / len(trace_hist)] * len(trace_hist)
+    cx = [x0]
+    for v in cw:
+        cx.append(cx[-1] + v)
+    y = top - 34; c.setFillColor(col(INK)); c.setFont(FB, 8)
+    c.drawCentredString(cx[0] + cw[0] / 2, y, 'Parameter'); c.drawCentredString(cx[1] + cw[1] / 2, y, 'Einheit')
+    for j, (d, r) in enumerate(trace_hist):
+        c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y, date_de(d.get('sampled_at') or d.get('report_date')))
+    y -= 6; c.setStrokeColor(col(INK)); c.setLineWidth(.7); c.line(x0, y, x0 + w, y)
+    c.setFont(F, 8)
+    for lbl, sym in SPUREN:
+        y -= 14
+        rr = pick(cur, (lbl, sym))
+        c.drawString(cx[0] + 4, y + 4, lbl); c.drawCentredString(cx[1] + cw[1] / 2, y + 4, (rr or {}).get('unit_raw') or 'mg/kg')
+        for j, (d, r) in enumerate(trace_hist):
+            v = pick(r, (lbl, sym))
+            c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y + 4, fmt(v['raw']) if v else '')
+        c.setStrokeColor(col(RULE)); c.setLineWidth(.4); c.line(x0, y, x0 + w, y)
+    c.setStrokeColor(col(INK)); c.rect(x0, y, w, top - y, stroke=1, fill=0)
+    # weitere Messwerte (alles, was nicht in Tabelle 1 / Spuren steht)
+    used = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p in SPUREN for a in p}
+    rest = [r for r in cur if norm(r['parameter_raw']) not in used]
+    x1 = L + w + 24; w1 = Rr - x1
+    c.setFillColor(col(GREEN)); c.rect(x1, top - 20, w1, 20, stroke=0, fill=1)
+    c.setFillColor(colors.white); c.setFont(FB, 11); c.drawCentredString(x1 + w1 / 2, top - 14, 'Weitere Messwerte der aktuellen Probe')
+    y = top - 34; c.setFillColor(col(INK)); c.setFont(FB, 8)
+    c.drawString(x1 + 4, y, 'Parameter'); c.drawRightString(x1 + 200, y, 'Wert'); c.drawString(x1 + 208, y, 'Einheit'); c.drawString(x1 + 260, y, 'Methode')
+    y -= 6; c.line(x1, y, Rr, y); c.setFont(F, 7.8)
+    for r in rest[:24]:
+        y -= 13
+        c.drawString(x1 + 4, y + 3.5, str(r['parameter_raw'])[:36]); c.drawRightString(x1 + 200, y + 3.5, fmt(r['raw']))
+        c.drawString(x1 + 208, y + 3.5, str(r['unit_raw'] or '')[:10]); c.drawString(x1 + 260, y + 3.5, str(r['method'] or '')[:26])
+        c.setStrokeColor(col(RULE)); c.line(x1, y, Rr, y)
+    c.setFont(F, 7.2); c.setFillColor(col(MUTED))
+    c.drawString(L, 52, f'Datum: Probenahme bzw. Berichtsdatum. Labor: {lab}. Werte unverändert aus dem freigegebenen Laborbericht.')
+    footer(2); c.showPage(); c.save()
+    return buf.getvalue()

@@ -3,7 +3,7 @@ S=/run/a1-extra/extra.sock
 read ID SM <<<$(python3 -c "
 import sqlite3
 c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
-r=c.execute(\"select source_id,sample_id from pilot_eligible_sample where laboratory='ALS' order by report_date desc limit 1\").fetchone()
+r=c.execute(\"select source_id,sample_id from pilot_eligible_sample e where laboratory='ALS' and (select count(*) from pilot_eligible_sample x where x.sampling_point_id=e.sampling_point_id)>=4 order by report_date desc limit 1\").fetchone()
 print(r[0],r[1])")
 python3 -c "import reportlab;print('reportlab',reportlab.Version)" 2>&1
 curl -s -o /tmp/t.pdf -w 'HTTP %{http_code} %{size_download} %{time_total}\n' --unix-socket $S -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/pdf?id=$ID&sample=$SM&lab=ALS"
