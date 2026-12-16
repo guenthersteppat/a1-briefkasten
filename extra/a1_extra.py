@@ -207,7 +207,21 @@ class H(BaseHTTPRequestHandler):
                             for q in c2.execute("select parameter_raw,raw,unit_raw,basis,method from result where sample_id=? and source_document_id=? and release_status='released'", (r['sample_id'], r['source_id'])):
                                 m.execute('insert into result values(?,?,?,?,?,?,?,?)', (q['parameter_raw'], q['raw'], q['unit_raw'], q['basis'], q['method'], sid, 'D' + sid, 'released'))
                     finally: c2.close()
-                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], lbm)
+                # Historie anderer Labore (z. B. BO) aus historie.json – je Zeile mit Labor gekennzeichnet, nicht umgerechnet
+                try: H = json.loads((ETC / 'historie.json').read_text(encoding='utf-8'))
+                except Exception: H = []
+                keys = {key, key.replace('hf', 'f')}
+                for h in H:
+                    if str(h.get('kunde')) != str(item.get('kunde')): continue
+                    hk = nb(h.get('stelle'))
+                    if hk not in keys and hk.replace('hf', 'f') not in keys: continue
+                    sid = 'H' + str(h['id'])
+                    if not m.execute('select 1 from pilot_eligible_sample where sample_id=?', (sid,)).fetchone():
+                        m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, h.get('labor') or '?', h.get('probe') or '–', h.get('datum'), h.get('datum'), 'HIST-' + key, '', h.get('kunde'), h.get('stelle'), h.get('stelle'), 'Gärprobe', 'F', h.get('bericht') or ''))
+                    m.execute('insert into result values(?,?,?,?,?,?,?,?)', (h['param'], h['wert'], h.get('einheit') or '', h.get('bezug') or '', '', sid, 'D' + sid, 'released'))
+                a1_v5pdf.HIST_ANY_LAB = True
+                try: pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], lbm)
+                finally: a1_v5pdf.HIST_ANY_LAB = False
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
                 self.send_header('Content-Disposition', 'inline; filename="KW_' + re.sub(r'[^A-Za-z0-9-]', '_', item['probe']) + '.pdf"')

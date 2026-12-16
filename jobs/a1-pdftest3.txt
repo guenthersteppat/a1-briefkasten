@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+curl -s -o /tmp/k.pdf -w 'HTTP %{http_code} %{size_download}\n' --unix-socket $X -H 'Remote-User: jochen.blinn' -H 'Remote-Groups: a1-management' "http://x/x/api/kwpdf?probe=26-156981-05"
+journalctl -u a1-extra -n 4 --no-pager | tail -2
+echo PDFB64-BEGIN; base64 -w0 /tmp/k.pdf; echo; echo PDFB64-END; rm -f /tmp/k.pdf

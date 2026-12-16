@@ -88,14 +88,16 @@ def pick(res, aliases):
     return None
 
 
+HIST_ANY_LAB = False
+
 def history(db, doc, lab, n=9):
     point = doc.get('sampling_point_id')
     if not point:
         return []
-    rows = db.execute("""SELECT source_id,sample_id,external_sample_id,sampled_at,report_date FROM pilot_eligible_sample
-        WHERE sampling_point_id=? AND laboratory=? AND sample_id<>? AND coalesce(sampled_at,report_date)<=coalesce(?,?)
+    rows = db.execute("""SELECT source_id,sample_id,external_sample_id,sampled_at,report_date,laboratory FROM pilot_eligible_sample
+        WHERE sampling_point_id=? AND (laboratory=? OR ?) AND sample_id<>? AND coalesce(sampled_at,report_date)<=coalesce(?,?)
         ORDER BY coalesce(sampled_at,report_date) DESC LIMIT ?""",
-        (point, lab, doc['sample_id'], doc.get('sampled_at'), doc.get('report_date'), n)).fetchall()
+        (point, lab, 1 if HIST_ANY_LAB else 0, doc['sample_id'], doc.get('sampled_at'), doc.get('report_date'), n)).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -212,7 +214,7 @@ def render(db, source_id, sample_id, lab):
             r = pick(res, al)
             if r:
                 c.drawCentredString(xs[2] + i * vw + vw / 2, yy + 4.5, fmt(r['raw'])[:9])
-        c.drawCentredString(lab_x + lab_w / 2, yy + 4.5, lab)
+        c.drawCentredString(lab_x + lab_w / 2, yy + 4.5, str(d.get('laboratory') or lab))
     # vertical lines
     bottom = y - max(10, len(rows)) * rh
     c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
@@ -244,7 +246,7 @@ def render(db, source_id, sample_id, lab):
     top = H - 178
     # --- Diagramm links ---
     gx, gw = L, 360
-    c.setFillColor(col(INK)); c.setFont(FB, 9); c.drawString(gx, top - 4, lab + ' – Verlauf an dieser Probenahmestelle')
+    c.setFillColor(col(INK)); c.setFont(FB, 9); c.drawString(gx, top - 4, 'Verlauf an dieser Probenahmestelle (Labor je Probe siehe Seite 1)')
     c.setFont(F, 7.5); c.setFillColor(col(MUTED)); c.drawString(gx, top - 15, 'FOS, TAC [Originaleinheit]  |  pH [-], FOS/TAC [-]')
     series_rows = list(reversed(rows))  # alt -> neu
     def num(r):
