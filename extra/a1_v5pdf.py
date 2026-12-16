@@ -89,6 +89,15 @@ def pick(res, aliases):
 
 
 HIST_ANY_LAB = False
+# Laborverweis per Nummer wie in den bisherigen SaM-Berichten. Aus, bis Simone die Nummern bestätigt hat.
+LAB_NUMBERS = False
+LAB_NO = {'A1': 1, 'A1-Analytik': 1, 'Wattrix': 2, 'LUFA Nord-West': 3, 'MT-Energie': 4, 'ALS': 5, 'Wessling': 5,
+          'K&W': 6, 'K&W/NESLab': 6, 'LKS': 7, 'T&B': 8, 'AGROLAB': 9, 'Agrolab': 9}
+LAB_LEGEND = ('1 = A1-Analytik GmbH; 2 = Wattrix Labor GmbH; 3 = LUFA Nord-West; 4 = MT-Energie GmbH; 5 = Wessling/ALS; '
+              '6 = K&W Natural Energy Services (NESLab); 7 = LKS; 8 = T&B; 9 = AGROLAB')
+def lab_label(x):
+    x = str(x or '')
+    return str(LAB_NO.get(x, x)) if LAB_NUMBERS else x
 
 def history(db, doc, lab, n=9):
     point = doc.get('sampling_point_id')
@@ -237,7 +246,7 @@ def render(db, source_id, sample_id, lab):
             r = pick(res, al)
             if r:
                 c.drawCentredString(xs[2] + i * vw + vw / 2, yy + 4.5, fmt(r['raw'])[:9])
-        c.drawCentredString(lab_x + lab_w / 2, yy + 4.5, str(d.get('laboratory') or lab))
+        c.drawCentredString(lab_x + lab_w / 2, yy + 4.5, lab_label(d.get('laboratory') or lab))
     # vertical lines
     bottom = y - max(10, len(rows)) * rh
     c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
@@ -256,6 +265,10 @@ def render(db, source_id, sample_id, lab):
     from reportlab.lib.utils import simpleSplit
     for t in simpleSplit(leg, F, 7.2, Rr - L):
         yy -= 10; c.drawString(L, yy, t)
+    if LAB_NUMBERS:
+        yy -= 12; c.setFont(FB, 7.8); c.drawString(L, yy, 'Labor'); c.setFont(F, 7.2)
+        for t in simpleSplit(LAB_LEGEND, F, 7.2, Rr - L):
+            yy -= 10; c.drawString(L, yy, t)
     meth = sorted({(r['method'] or '') for r in cur if r.get('method')})
     if meth:
         yy -= 14; c.setFont(FB, 7.8); c.drawString(L, yy, 'Verwendete Methoden (laut Quelle)'); c.setFont(F, 7.2)
