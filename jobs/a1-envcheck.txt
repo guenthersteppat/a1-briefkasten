@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Read-only: inspect setup for a possible test environment. Mode: status
+echo "== caddy"; ls /etc/caddy 2>/dev/null; grep -nE "handle|reverse_proxy|route|forward_auth|a1-analytik|unix" /etc/caddy/Caddyfile 2>/dev/null | head -40
+echo "== units"; systemctl cat a1-extra 2>/dev/null | grep -E "ExecStart|User|Socket|Environment|RuntimeDirectory" ; systemctl cat a1-pilot-app 2>/dev/null | grep -E "ExecStart|User|RuntimeDirectory"
+echo "== sockets"; ls -la /run/a1-extra /run/a1-pilot-sock 2>/dev/null
+echo "== dns"; getent hosts test.a1-analytik.sampower.de a1-test.sampower.de 2>/dev/null || echo "keine test-subdomain"
+echo "== disk/mem"; df -h / | tail -1; free -m | awk '/Mem/{print $3"/"$2}'
+echo "== authelia access rules"; grep -nE "domain|policy|subject" /etc/a1-authelia/configuration.yml 2>/dev/null | head -20
+echo ENVCHECK DONE
