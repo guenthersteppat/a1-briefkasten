@@ -81,7 +81,7 @@ def build_tracking(owner_filter):
         if owner_filter and o[0] != owner_filter:
             continue
         st = s.get('status'); e = elig.get(s.get('probe'))
-        if e: stage = 5
+        if e or s.get('kw'): stage = 5
         elif st == 'freigegeben': stage = 4
         elif st == 'in Bearbeitung': stage = 3
         elif st == 'angemeldet': stage = 1
@@ -168,6 +168,37 @@ class H(BaseHTTPRequestHandler):
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
+            if p == '/x/api/kwpdf':
+                item = next((x for x in tracking_data().get('proben', []) if x.get('kw') and x.get('probe') == g('probe')), None)
+                if not item: return self.send(404, {'error': 'nicht gefunden'})
+                sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
+                m = sqlite3.connect(':memory:'); m.row_factory = sqlite3.Row
+                m.execute('create table pilot_eligible_sample(source_id,sample_id,laboratory,external_sample_id,sampled_at,report_date,sampling_point_id,label,customer_key,sample_label,point_label,matrix,kind,source_report_no)')
+                m.execute('create table result(parameter_raw,raw,unit_raw,basis,method,sample_id,source_document_id,release_status)')
+                for x in tracking_data().get('proben', []):
+                    if not x.get('kw'): continue
+                    pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
+                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, 'K&W', pn, x.get('probenahme'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), 'Gärprobe', 'F', 'K&W/NESLab ' + pn))
+                    for k, (v, u) in x['kw'].items():
+                        m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', 'K&W/NESLab', pn, 'D' + pn, 'released'))
+                pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], 'K&W')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
+                self.send_header('Content-Disposition', 'inline; filename="KW_' + re.sub(r'[^A-Za-z0-9-]', '_', item['probe']) + '.pdf"')
+                self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
+                if self.command != 'HEAD': self.wfile.write(pdf)
+                return
+            if p == '/x/api/prev':
+                lab = g('lab') or 'ALS'
+                sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
+                c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
+                try:
+                    row = c.execute('select * from pilot_eligible_sample where source_id=? and sample_id=? and laboratory=?', (g('id'), g('sample'), lab)).fetchone()
+                    if not row: return self.send(404, {'error': 'nicht gefunden'})
+                    h = a1_v5pdf.history(c, dict(row), lab, 1)
+                    if not h: return self.send(200, {'prev': None})
+                    return self.send(200, {'prev': {'datum': h[0].get('sampled_at') or h[0].get('report_date'), 'probe': h[0].get('external_sample_id'), 'results': a1_v5pdf.results(c, h[0]['sample_id'], h[0]['source_id'])}})
+                finally: c.close()
             if p == '/x/api/owners':
                 return self.send(200, [{'id': a, 'label': b} for a, b in owner_maps()[3]])
             if p == '/x/api/tracking':
