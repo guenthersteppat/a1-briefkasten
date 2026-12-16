@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+for o in jochen-blinn; do
+curl -s --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/tracking?owner=$o" | python3 -c "
+import json,sys;d=json.load(sys.stdin)['proben']
+print('$o total',len(d),'mit Werten',sum(1 for p in d if p.get('kw')))
+for p in sorted(d,key=lambda p:(p.get('eingang') or ''),reverse=True)[:25]: print(p.get('stufe'),p.get('probe'),p.get('kunde'),(p.get('kunde_name') or '')[:30],p.get('behaelter'),p.get('eingang'),'WERTE' if p.get('kw') else '')"
+done
