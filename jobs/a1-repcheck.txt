@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+python3 - <<'PY'
+import sqlite3
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+nums=[f'CAL26-{n}-1' for n in list(range(100519,100546))+[100591,100592,100603]]
+have={r[0] for r in c.execute('select distinct source_report_no from pilot_eligible_sample where source_report_no in (%s)'%','.join('?'*len(nums)),nums)}
+print('in DB',len(have),'of',len(nums)); print('missing',[n for n in nums if n not in have])
+print('max report',c.execute("select max(source_report_no),max(report_date) from pilot_eligible_sample where laboratory='ALS'").fetchone())
+PY
