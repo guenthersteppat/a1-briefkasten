@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Read-only: render SaM PDF for every portal report since 01.11.2026, report errors and history depth
+python3 - <<'PY'
+import sqlite3,sys,time,collections,traceback,base64,random
+sys.path.insert(0,'/opt/a1-extra'); import a1_v5pdf
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True); c.row_factory=sqlite3.Row
+rs=c.execute("select source_id,sample_id,laboratory,external_sample_id,customer_key,report_date,sampling_point_id from pilot_eligible_sample where report_date>='2026-11-01' order by report_date desc").fetchall()
+t=time.time(); ok=0; err=collections.Counter(); hd=collections.Counter(); nopoint=0; samples=[]
+for r in rs:
+    try:
+        d=dict(r); h=a1_v5pdf.history(c,dict(c.execute('select * from pilot_eligible_sample where source_id=? and sample_id=?',(r['source_id'],r['sample_id'])).fetchone()),r['laboratory'])
+        hd[min(len(h),9)]+=1
+        if not r['sampling_point_id']: nopoint+=1
+        pdf=a1_v5pdf.render(c,r['source_id'],r['sample_id'],r['laboratory']); ok+=1
+        if len(samples)<3 and len(h)>=3 and random.random()<0.2: samples.append((r['external_sample_id'],pdf))
+    except Exception as e:
+        err[type(e).__name__+': '+str(e)[:80]]+=1
+print('berichte',len(rs),'ok',ok,'sek',round(time.time()-t,1))
+print('fehler',err.most_common(5))
+print('vorproben-verteilung',sorted(hd.items()))
+print('ohne probenahmestelle',nopoint)
+for pid,pdf in samples:
+    print('SAMPLE',pid); print('PDFB64-BEGIN'); print(base64.b64encode(pdf).decode()); print('PDFB64-END')
+PY
