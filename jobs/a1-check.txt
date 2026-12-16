@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Read-only health/test run. Mode: status
+set -u
+A=/run/a1-pilot-sock/portal.sock; X=/run/a1-extra/extra.sock
+echo "== services $(systemctl is-active a1-pilot-app a1-pilot-web a1-authelia a1-extra a1-runner.timer | tr '\n' ' ')"
+echo "== mem $(free -m | awk '/Mem/{print $3"/"$2" MB"}') load $(cut -d' ' -f1-3 /proc/loadavg) disk $(df -h / | awk 'NR==2{print $5}')"
+t(){ r=$(curl -s -o /tmp/c.out -w '%{http_code} %{time_total}' --unix-socket $1 -H "Remote-User: $2" -H "Remote-Groups: $3" "http://a1-analytik.sampower.de$4" --max-time 30); echo "T $2 $4 $r $(head -c 110 /tmp/c.out | tr -d '\n')"; }
+t $X guntis a1-admin /x/api/me
+t $X patrick.otten a1-management /x/api/me
+t $X jochen.blinn a1-management /x/api/me
+t $X manuel.rathje a1-management /x/api/me
+t $X patrick.otten a1-management '/x/api/tracking?owner=patrick-otten'
+t $X guntis a1-admin /
+t $A guntis a1-admin /api/stats
+t $A patrick.otten a1-management /api/session
+t $A manuel.rathje a1-management '/api/search?lab=ALS&q=Biogas'
+echo "== https public $(curl -s -o /dev/null -w '%{http_code} %{time_total}' https://a1-analytik.sampower.de/ --max-time 20) (302/401 = Login davor ok)"
+echo "== cert $(echo | openssl s_client -connect a1-analytik.sampower.de:443 -servername a1-analytik.sampower.de 2>/dev/null | openssl x509 -noout -enddate)"
+python3 - <<'PY'
+import sqlite3,json,collections
+c=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+print('== eligible by lab',c.execute('select laboratory,count(*),min(report_date),max(report_date) from pilot_eligible_sample group by 1').fetchall())
+print('== results',c.execute('select count(*) from result').fetchone()[0])
+print('== per month ALS',c.execute("select substr(report_date,1,7),count(*) from pilot_eligible_sample where laboratory='ALS' group by 1 order by 1").fetchall())
+PY
+curl -s --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://x/x/api/tracking -o /tmp/c.json
+python3 - <<'PY'
+import json,collections
+d=json.load(open('/tmp/c.json'))['proben']
+print('== tracking',len(d),collections.Counter(p['stufe'] for p in d),'nachfassen',sum(p['nachfassen'] for p in d),'ohne Betreuer',sum(1 for p in d if not p.get('betreuer_id')))
+print('== ALS freigegeben aber nicht im Portal',sum(1 for p in d if p['labor']=='ALS' and p['stufe']==4))
+PY
+rm -f /tmp/c.out /tmp/c.json
+echo CHECK DONE
