@@ -142,7 +142,7 @@ function card(s){
    <div class="row"><div style="flex:1;min-width:0"><div class="ttl">${esc(s.kunde_name||s.kunde_text||('Kunde '+(s.kunde||'?')))} <span class="sub">· ${esc(s.behaelter||'')}</span></div>
    <div class="sub">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
    ${trackBar(s)}<div class="msg">${s.kw?'Ergebnis von K&amp;W/NESLab ist da (Ergebnisübersicht vom '+fmt(s.berichtsdatum)+').':statusText(s)}</div>
-   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a></div>`:''}
+   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button></div>`:''}
    ${s.nachfassen?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a><span class="sub" style="align-self:center">Auftrag ${esc(s.auftrag||'')}</span></div>`:''}
   </div>`;
 }
@@ -232,7 +232,7 @@ async function analyse(id,sample,lab){
    <button class="btn ghost sm" onclick="history.back()">← zurück</button>
    <div style="margin:12px 0 10px"><div class="ttl" style="font-size:20px">${esc(doc.label||doc.customer_key)}</div><div class="sub">${esc(doc.customer_key)} · ${esc(doc.plant_label||'')} · ${esc(doc.point_label||'')} · Probe ${esc(doc.external_sample_id||'')} · Bericht ${esc(doc.source_report_no||'')} vom ${fmt(doc.report_date)}</div></div>
    <div class="ampel ${ev.state}"><div class="lights"><div class="l r"></div><div class="l y"></div><div class="l g"></div></div><div><b>${label}</b>${esc(sub)}</div></div>
-   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/x/api/pdf?${q}" target="_blank" rel="noopener">📄 PDF-Bericht</a><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/x/api/pdf?${q}" target="_blank" rel="noopener">📄 PDF-Bericht</a><button class="btn" onclick="sharePdf('/x/api/pdf?${q}','SaM-Auswertung_${esc(doc.external_sample_id||sample)}.pdf')">📲 Teilen (WhatsApp …)</button><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
    <div class="card"><table><thead><tr><th>Parameter</th><th>Wert</th><th>Einheit</th><th>Bezug</th></tr></thead><tbody>
    ${res.map(r=>{const s=hitIdx.get(r);return `<tr class="${s==='rot'?'hit-r':s==='gelb'?'hit-y':''}"><td>${esc(r.parameter_raw)}</td><td class="v">${esc(r.raw)}</td><td>${esc(r.unit_raw||'')}</td><td class="sub">${esc(r.basis||'')}</td></tr>`}).join('')}
    </tbody></table></div>
@@ -316,6 +316,17 @@ async function route(){
   if(ME.prefs&&ME.prefs.betreuer_id)STATE.owner=ME.prefs.betreuer_id;
   window.addEventListener('hashchange',route);route();
 })();
+
+async function sharePdf(url,name){
+  try{
+    const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw new Error(r.status);
+    const blob=await r.blob();const f=new File([blob],name.replace(/[^A-Za-z0-9._-]/g,'_'),{type:'application/pdf'});
+    if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:name});return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=f.name;document.body.appendChild(a);a.click();a.remove();
+    toastMsg('PDF wurde heruntergeladen – jetzt in WhatsApp als Dokument anhängen.');
+  }catch(e){if(e&&e.name==='AbortError')return;toastMsg('Teilen nicht möglich ('+(e.message||e)+').')}
+}
+function toastMsg(t){const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#1E231C;color:#fff;padding:10px 14px;border-radius:12px;z-index:99;font-size:14px;max-width:90vw';document.body.appendChild(d);setTimeout(()=>d.remove(),4000)}
 </script>
 </body>
 </html>
