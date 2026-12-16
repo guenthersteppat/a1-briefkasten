@@ -111,7 +111,7 @@ def render(db, source_id, sample_id, lab):
     c.setAuthor('SaM-Power GmbH')
     used0 = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p_ in SPUREN for a in p_}
     has2 = any(pick(cur, p_) for p_ in SPUREN) or any(norm(r['parameter_raw']) not in used0 for r in cur)
-    pages = 2 if has2 else 1
+    pages = 2
     cust = doc.get('label') or doc.get('customer_key') or ''
     probe = doc.get('sample_label') or doc.get('point_label') or doc.get('external_sample_id') or ''
 
@@ -222,50 +222,94 @@ def render(db, source_id, sample_id, lab):
         for t in simpleSplit('; '.join(meth), F, 7.2, Rr - L)[:3]:
             yy -= 10; c.drawString(L, yy, t)
     footer(1); c.showPage()
-    if not has2:
-        c.save(); return buf.getvalue()
 
-    # ---------- Seite 2: Spurenelemente + weitere Werte ----------
+    # ---------- Seite 2: Verlauf (Diagramm) | Spurenelemente | weitere Werte ----------
     header(2)
-    top = H - 180
-    x0, w = L, 380
-    c.setFillColor(col(GREEN)); c.rect(x0, top - 20, w, 20, stroke=0, fill=1)
-    c.setFillColor(colors.white); c.setFont(FB, 11); c.drawCentredString(x0 + w / 2, top - 14, 'Ergebnisse der Spurenelement-Analyse')
-    trace_hist = [(doc, cur)] + [(h, r) for h, r in hrows if any(pick(r, (lbl, sym)) for lbl, sym in SPUREN)][:2]
-    cw = [130, 50] + [(w - 180) / len(trace_hist)] * len(trace_hist)
+    from reportlab.lib.utils import simpleSplit
+    top = H - 178
+    # --- Diagramm links ---
+    gx, gw = L, 360
+    c.setFillColor(col(INK)); c.setFont(FB, 9); c.drawString(gx, top - 4, lab + ' – Verlauf an dieser Probenahmestelle')
+    c.setFont(F, 7.5); c.setFillColor(col(MUTED)); c.drawString(gx, top - 15, 'FOS, TAC [Originaleinheit]  |  pH [-], FOS/TAC [-]')
+    series_rows = list(reversed(rows))  # alt -> neu
+    def num(r):
+        if not r: return None
+        s = str(r['raw'] or '').strip().replace('.', '').replace(',', '.') if re.fullmatch(r'-?\d{1,3}(\.\d{3})+(,\d+)?', str(r['raw'] or '').strip()) else str(r['raw'] or '').strip().replace(',', '.')
+        try: return float(s)
+        except ValueError: return None  # '<' und leere Werte werden nicht gezeichnet
+    ser = {k: [num(pick(res, al)) for d, res, _ in series_rows] for k, al in
+           [('FOS', COLS[1][2]), ('TAC', COLS[2][2]), ('pH', COLS[0][2]), ('FOS/TAC', COLS[3][2])]}
+    dates = [(lambda t: t[:6] + t[8:])(date_de(d.get('sampled_at') or d.get('report_date'))) for d, _, _ in series_rows]
+    px0, py0, pw, ph = gx + 38, top - 250, gw - 76, 215
+    c.setStrokeColor(col(RULE)); c.setLineWidth(.4)
+    left_vals = [v for k in ('FOS', 'TAC') for v in ser[k] if v is not None]
+    right_vals = [v for k in ('pH', 'FOS/TAC') for v in ser[k] if v is not None]
+    lmax = (max(left_vals) * 1.15) if left_vals else 1
+    rmax = max(9.0, max(right_vals) * 1.1) if right_vals else 9.0
+    for i in range(5):
+        yy = py0 + ph * i / 4
+        c.line(px0, yy, px0 + pw, yy)
+        c.setFont(F, 6.8); c.setFillColor(col(MUTED))
+        c.drawRightString(px0 - 4, yy - 2, fmt(str(round(lmax * i / 4))))
+        c.drawString(px0 + pw + 4, yy - 2, fmt(str(round(rmax * i / 4, 1))))
+    n = len(series_rows)
+    xs_ = [px0 + (pw * (j / (n - 1)) if n > 1 else pw / 2) for j in range(n)]
+    for j, d in enumerate(dates):
+        if n <= 6 or j % max(1, n // 6) == 0 or j == n - 1:
+            c.drawCentredString(xs_[j], py0 - 11, d)
+    palette = {'FOS': '#2E86C1', 'TAC': '#F0932B', 'pH': '#D62728', 'FOS/TAC': '#2CA02C'}
+    for k, vals in ser.items():
+        mx = lmax if k in ('FOS', 'TAC') else rmax
+        c.setStrokeColor(col(palette[k])); c.setFillColor(col(palette[k])); c.setLineWidth(1.4)
+        pts = [(xs_[j], py0 + ph * v / mx) for j, v in enumerate(vals) if v is not None]
+        for a, b in zip(pts, pts[1:]): c.line(a[0], a[1], b[0], b[1])
+        for x_, y_ in pts: c.circle(x_, y_, 2.2, stroke=0, fill=1)
+    ly = py0 - 28; lx = px0
+    for k, colr in palette.items():
+        c.setStrokeColor(col(colr)); c.setLineWidth(2); c.line(lx, ly + 3, lx + 16, ly + 3)
+        c.setFillColor(col(INK)); c.setFont(F, 7.5); c.drawString(lx + 20, ly, k); lx += 70
+    c.setFillColor(col(MUTED)); c.setFont(F, 7)
+    c.drawString(gx, ly - 14, 'Werte "<" (unter Bestimmungsgrenze) und leere Felder werden nicht gezeichnet.')
+    # --- Spurenelemente rechts oben ---
+    x0 = L + gw + 24; w = Rr - x0
+    c.setFillColor(col(GREEN)); c.rect(x0, top - 18, w, 18, stroke=0, fill=1)
+    c.setFillColor(colors.white); c.setFont(FB, 10); c.drawCentredString(x0 + w / 2, top - 13, 'Ergebnisse der Spurenelement-Analyse')
+    trace_hist = [(doc, cur)] + [(h, r) for h, r in hrows if any(pick(r, p_) for p_ in SPUREN)][:2]
+    cw = [110, 44] + [(w - 154) / len(trace_hist)] * len(trace_hist)
     cx = [x0]
-    for v in cw:
-        cx.append(cx[-1] + v)
-    y = top - 34; c.setFillColor(col(INK)); c.setFont(FB, 8)
-    c.drawCentredString(cx[0] + cw[0] / 2, y, 'Parameter'); c.drawCentredString(cx[1] + cw[1] / 2, y, 'Einheit')
+    for v in cw: cx.append(cx[-1] + v)
+    y = top - 30; c.setFillColor(col(INK)); c.setFont(FB, 7.6)
+    c.drawString(cx[0] + 4, y, 'Parameter'); c.drawCentredString(cx[1] + cw[1] / 2, y, 'Einheit')
     for j, (d, r) in enumerate(trace_hist):
         c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y, date_de(d.get('sampled_at') or d.get('report_date')))
-    y -= 6; c.setStrokeColor(col(INK)); c.setLineWidth(.7); c.line(x0, y, x0 + w, y)
-    c.setFont(F, 8)
-    for lbl, sym in SPUREN:
-        y -= 14
-        rr = pick(cur, (lbl, sym))
-        c.drawString(cx[0] + 4, y + 4, lbl); c.drawCentredString(cx[1] + cw[1] / 2, y + 4, (rr or {}).get('unit_raw') or 'mg/kg')
-        for j, (d, r) in enumerate(trace_hist):
-            v = pick(r, (lbl, sym))
-            c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y + 4, fmt(v['raw']) if v else '')
-        c.setStrokeColor(col(RULE)); c.setLineWidth(.4); c.line(x0, y, x0 + w, y)
-    c.setStrokeColor(col(INK)); c.rect(x0, y, w, top - y, stroke=1, fill=0)
-    # weitere Messwerte (alles, was nicht in Tabelle 1 / Spuren steht)
-    used = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p in SPUREN for a in p}
-    rest = [r for r in cur if norm(r['parameter_raw']) not in used]
-    x1 = L + w + 24; w1 = Rr - x1
-    c.setFillColor(col(GREEN)); c.rect(x1, top - 20, w1, 20, stroke=0, fill=1)
-    c.setFillColor(colors.white); c.setFont(FB, 11); c.drawCentredString(x1 + w1 / 2, top - 14, 'Weitere Messwerte der aktuellen Probe')
-    y = top - 34; c.setFillColor(col(INK)); c.setFont(FB, 8)
-    c.drawString(x1 + 4, y, 'Parameter'); c.drawRightString(x1 + 200, y, 'Wert'); c.drawString(x1 + 208, y, 'Einheit'); c.drawString(x1 + 260, y, 'Methode')
-    y -= 6; c.line(x1, y, Rr, y); c.setFont(F, 7.8)
-    for r in rest[:24]:
-        y -= 13
-        c.drawString(x1 + 4, y + 3.5, str(r['parameter_raw'])[:36]); c.drawRightString(x1 + 200, y + 3.5, fmt(r['raw']))
-        c.drawString(x1 + 208, y + 3.5, str(r['unit_raw'] or '')[:10]); c.drawString(x1 + 260, y + 3.5, str(r['method'] or '')[:26])
-        c.setStrokeColor(col(RULE)); c.line(x1, y, Rr, y)
-    c.setFont(F, 7.2); c.setFillColor(col(MUTED))
-    c.drawString(L, 52, f'Datum: Probenahme bzw. Berichtsdatum. Labor: {lab}. Werte unverändert aus dem freigegebenen Laborbericht.')
+    y -= 5; c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.line(x0, y, x0 + w, y)
+    c.setFont(F, 7.6)
+    if not any(pick(cur, p_) for p_ in SPUREN):
+        y -= 13; c.setFillColor(col(MUTED)); c.drawString(x0 + 4, y + 3.5, 'Für diese Probe wurden keine Spurenelemente beauftragt.'); c.setFillColor(col(INK))
+    else:
+        for lbl, sym in SPUREN:
+            y -= 12
+            rr = pick(cur, (lbl, sym))
+            c.drawString(cx[0] + 4, y + 3.5, lbl); c.drawCentredString(cx[1] + cw[1] / 2, y + 3.5, (rr or {}).get('unit_raw') or 'mg/kg')
+            for j, (d, r) in enumerate(trace_hist):
+                v = pick(r, (lbl, sym))
+                c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y + 3.5, fmt(v['raw']) if v else '')
+            c.setStrokeColor(col(RULE)); c.setLineWidth(.4); c.line(x0, y, x0 + w, y)
+    c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.rect(x0, y, w, top - y, stroke=1, fill=0)
+    # --- weitere Messwerte rechts unten ---
+    rest = [r for r in cur if norm(r['parameter_raw']) not in used0]
+    top2 = y - 16
+    c.setFillColor(col(GREEN)); c.rect(x0, top2 - 18, w, 18, stroke=0, fill=1)
+    c.setFillColor(colors.white); c.setFont(FB, 10); c.drawCentredString(x0 + w / 2, top2 - 13, 'Weitere Messwerte der aktuellen Probe')
+    y = top2 - 30; c.setFillColor(col(INK)); c.setFont(FB, 7.6)
+    c.drawString(x0 + 4, y, 'Parameter'); c.drawRightString(x0 + 175, y, 'Wert'); c.drawString(x0 + 182, y, 'Einheit'); c.drawString(x0 + 225, y, 'Methode')
+    y -= 5; c.line(x0, y, x0 + w, y); c.setFont(F, 7.4)
+    if not rest:
+        y -= 12; c.setFillColor(col(MUTED)); c.drawString(x0 + 4, y + 3.5, 'Keine weiteren Messwerte.'); c.setFillColor(col(INK))
+    for r in rest[:max(0, int((y - 60) // 12))]:
+        y -= 12
+        c.drawString(x0 + 4, y + 3.5, str(r['parameter_raw'])[:32]); c.drawRightString(x0 + 175, y + 3.5, fmt(r['raw']))
+        c.drawString(x0 + 182, y + 3.5, str(r['unit_raw'] or '')[:9]); c.drawString(x0 + 225, y + 3.5, str(r['method'] or '')[:22])
+        c.setStrokeColor(col(RULE)); c.line(x0, y, x0 + w, y)
     footer(2); c.showPage(); c.save()
     return buf.getvalue()
