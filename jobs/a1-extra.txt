@@ -31,6 +31,7 @@ case "$MODE" in
   fetch data/tracking.json.p7m /tmp/tr.p7m
   openssl cms -decrypt -inform PEM -in /tmp/tr.p7m -inkey /etc/a1-runner/server-dec.key -out $E/tracking.json || { echo DECRYPT FAIL; exit 2; }
   rm -f /tmp/tr.p7m
+  fetch data/kunden_betreuer.json.p7m /tmp/kb.p7m && openssl cms -decrypt -inform PEM -in /tmp/kb.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kunden_betreuer.json; rm -f /tmp/kb.p7m
   chown -R root:a1pilot-socket $E; find $E -type d -exec chmod 750 {} +; find $E -type f -exec chmod 640 {} +; chmod 644 $O/a1_extra.py
   cat > /etc/systemd/system/a1-extra.service <<'UNIT'
 [Unit]

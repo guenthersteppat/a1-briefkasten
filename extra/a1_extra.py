@@ -76,8 +76,12 @@ def owner_maps():
 
 def build_tracking(owner_filter):
     t = tracking_data(); own, lab, elig, owners_list = owner_maps(); out = []
+    try: kb = json.loads((ETC / 'kunden_betreuer.json').read_text(encoding='utf-8'))
+    except Exception: kb = {}
     for s in t.get('proben', []):
         k = s.get('kunde'); o = own.get(k, (None, None))
+        if o[0] is None and str(k) in kb:
+            o = (kb[str(k)], next((b for a, b in owners_list if a == kb[str(k)]), kb[str(k)]))
         if s.get('betreuer_override'):
             o = (s['betreuer_override'], next((b for a, b in owners_list if a == s['betreuer_override']), s['betreuer_override']))
         if owner_filter and o[0] != owner_filter:
