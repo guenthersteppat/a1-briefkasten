@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+F=$(ls -t /srv/a1drop/incoming/*.sqlite 2>/dev/null | head -1); echo "snap $F"
+python3 - "$F" <<'PY'
+import sqlite3,sys
+c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+tabs=[r[0] for r in c.execute("select name from sqlite_master where type in ('table','view')")]
+print('tables',tabs)
+for t in ['document','sample','result','customer']:
+    if t in tabs: print(t,[r[1] for r in c.execute(f'pragma table_info({t})')])
+A=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True)
+print('approved tables',[r[0] for r in A.execute("select name from sqlite_master where type='table'")])
+for t in ['document','sample','result']:
+    print('A',t,[r[1] for r in A.execute(f'pragma table_info({t})')])
+PY
