@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Read-only: analyse archive snapshot for history coverage. Mode: status
+set -u
+python3 - <<'PY'
+import sqlite3,glob,os,re,collections
+snap=sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'),key=os.path.getmtime)[-1]
+s=sqlite3.connect('file:'+snap+'?mode=ro',uri=True); s.row_factory=sqlite3.Row
+a=sqlite3.connect('file:/var/lib/a1-pilot-data/approved.sqlite?mode=ro',uri=True); a.row_factory=sqlite3.Row
+q=lambda c,x,*p: c.execute(x,p).fetchall()
+print('result.release_status',[tuple(r) for r in q(s,'select release_status,count(*) from result group by 1')])
+print('result.status',[tuple(r) for r in q(s,'select status,count(*) from result group by 1 order by 2 desc limit 8')])
+print('sample.status',[tuple(r) for r in q(s,'select status,count(*) from sample group by 1 order by 2 desc limit 8')])
+print('doc family/kind',[tuple(r) for r in q(s,'select family,kind,count(*) from document group by 1,2 order by 3 desc limit 15')])
+print('doc parse_status',[tuple(r) for r in q(s,'select parse_status,count(*) from document group by 1 order by 2 desc limit 8')])
+print('sample years',[tuple(r) for r in q(s,"select substr(sampled_at,1,4),count(*) from sample group by 1 order by 1")])
+print('doc report years',[tuple(r) for r in q(s,"select substr(report_date,1,4),count(*) from document where source_id in (select source_document_id from sample) group by 1 order by 1")])
+print('result_context cols',[r[1] for r in s.execute('pragma table_info(result_context)')])
+print('doc name examples',[r['name'] for r in q(s,"select name from document where source_id in (select source_document_id from sample) order by random() limit 8")])
+print('sample_label examples',[r['sample_label'] for r in q(s,"select sample_label from document where source_id in (select source_document_id from sample) and sample_label is not null order by random() limit 12")])
+print('param top',[tuple(r) for r in q(s,'select parameter_raw,count(*) from result group by 1 order by 2 desc limit 25')])
+# coverage for approved reports since 01.11
+def nb(x):
+    x=str(x or '').lower(); x=re.sub(r'f\d{5}','',x); x=re.sub(r'\(.*?\)','',x)
+    x=x.replace('hauptfermenter','hf').replace('fermenter','f').replace('nachgärer','ng').replace('nachgaerer','ng').replace('digestor','d')
+    x=re.sub(r'^s?\d{5}','',x.strip()); return re.sub(r'[^a-z0-9]','',x)
+cols=[r[1] for r in a.execute('pragma table_info(pilot_eligible_sample)')]
+rep=q(a,"select customer_key,point_label,sample_label,external_sample_id,coalesce(sampled_at,report_date) d from pilot_eligible_sample where report_date>='2026-11-01'")
+idx=collections.defaultdict(list)
+for r in q(s,"select d.customer_key ck,d.sample_label sl,sm.external_sample_id ex,coalesce(sm.sampled_at,d.sampled_at,d.report_date) dt,d.family fam from sample sm join document d on d.source_id=sm.source_document_id"):
+    idx[(r['ck'],nb(r['sl']))].append((r['dt'],r['ex'],r['fam']))
+hit=0;dist=collections.Counter();famc=collections.Counter()
+for r in rep:
+    h=[x for x in idx.get((r['customer_key'],nb(r['point_label'] or r['sample_label'])),[]) if x[1]!=r['external_sample_id'] and (x[0] or '')<=(r['d'] or '9')]
+    dist[min(len(h),10)]+=1
+    if h: hit+=1; famc.update(x[2] for x in h)
+print('reports since 01.11',len(rep),'with snapshot history',hit,'dist',sorted(dist.items()),'families',famc.most_common(6))
+# by customer only
+cks={r['customer_key'] for r in rep}
+print('customers',len(cks),'with any snapshot sample',len({k for (k,_ ) in idx if k in cks}))
+PY
+echo SNAPX DONE

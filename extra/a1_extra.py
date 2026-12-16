@@ -61,7 +61,16 @@ def tracking_data():
         _track_cache['mtime'] = m
     return _track_cache['data']
 
+_om_cache = {'t': 0, 'v': None}
 def owner_maps():
+    import time as _t
+    if _om_cache['v'] is not None and _t.time() - _om_cache['t'] < 120:
+        return _om_cache['v']
+    v = _owner_maps()
+    _om_cache.update(t=_t.time(), v=v)
+    return v
+
+def _owner_maps():
     c = ro_approved()
     try:
         own = {r['customer_key']: (r['owner_id'], r['owner_label']) for r in c.execute('select customer_key,owner_id,owner_label from pilot_customer_owner')}
@@ -306,6 +315,7 @@ class H(BaseHTTPRequestHandler):
 
 class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
+    request_queue_size = 256
 
 if __name__ == '__main__':
     try: os.unlink(SOCK)
