@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Generalzugang (Suche über alle Kunden) für daniel.stemmann. Modes: apply|status
+set -u
+XU=/etc/a1-extra/users.json; MODE=${1:-status}
+[ "$MODE" = apply ] && { cp -a $XU /root/a1stage/xusers-vor-stemmi-$(date +%Y%m%d%H%M).json; python3 - "$XU" <<'PY'
+import json,sys,os
+p=sys.argv[1];x=json.load(open(p));x.setdefault('daniel.stemmann',{}).update({'search':True});json.dump(x,open(p,'w'),ensure_ascii=False,indent=1);os.chmod(p,0o644);print('stemmann',x['daniel.stemmann'])
+PY
+systemctl restart a1-extra; sleep 2; }
+python3 -c "import json;print(json.load(open('$XU')).get('daniel.stemmann'))"
+echo STEMMI DONE

@@ -70,7 +70,7 @@ x={}
 try: x=json.load(open(xu))
 except Exception: pass
 for u,n,o in L: x[u]={'name':n,'owner_id':o,'search':False}
-for u,n,o,s in [('jennifer.bunk','Jennifer Bunk','jennifer-bunk',False),('jochen.blinn','Jochen Blinn','jochen-blinn',False),('manuel.rathje','Manuel Rathje','manuel-rathje',True),('daniel.gottschalk','Daniel Gottschalk','daniel-gottschalk',True)]:
+for u,n,o,s in [('jennifer.bunk','Jennifer Bunk','jennifer-bunk',False),('jochen.blinn','Jochen Blinn','jochen-blinn',False),('manuel.rathje','Manuel Rathje','manuel-rathje',True),('daniel.gottschalk','Daniel Gottschalk','daniel-gottschalk',True),('daniel.stemmann','Daniel Stemmann','daniel-stemmann',True)]:
     x.setdefault(u,{}).update({'name':n,'owner_id':o,'search':s})
 for u,n in [('guntis','Guntis Steppat'),('bettina.frauz','Bettina Frauz'),('jan.nottorf','Jan Nottorf'),('dennis.wiens','Dennis Wiens'),('daniel.toedter','Daniel Tödter'),('simone.buchlij','Simone Buchlij'),('johannes.boehmer','Johannes Boehmer')]:
     x.setdefault(u,{}).update({'name':n})
