@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Read-only: Diagnose Archivzugriff als Dienstnutzer. Mode: status
+set -u
+ls -ld /var/lib/a1-archiv
+sudo -u a1extra python3 - <<'PY'
+import sqlite3,os
+f='/var/lib/a1-archiv/archiv.sqlite'
+print('exists',os.path.exists(f),'readable',os.access(f,os.R_OK))
+try:
+    s=sqlite3.connect('file:'+f+'?mode=ro&immutable=1',uri=True)
+    print('samples',s.execute('select count(*) from sample').fetchone())
+except Exception as e: print('ERR',repr(e))
+PY
+systemctl show -p ProtectSystem,ProtectHome,ReadOnlyPaths,InaccessiblePaths,TemporaryFileSystem,BindReadOnlyPaths a1-extra
+nsenter -t $(systemctl show -p MainPID --value a1-extra) -m ls -l /var/lib/a1-archiv 2>&1 | head
+journalctl -u a1-extra -n 15 --no-pager -o cat | tail -15
+echo DIAG DONE
