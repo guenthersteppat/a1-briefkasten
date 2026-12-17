@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+python3 - <<'P'
+import json,subprocess
+u=json.load(open('/etc/a1-extra/users.json'))
+for k,v in sorted(u.items()):
+    if not isinstance(v,dict): continue
+    for role in ('a1-advisor','a1-management'):
+        r=subprocess.run(['curl','-s','--unix-socket','/run/a1-extra/extra.sock','-H','Remote-User: '+k,'-H','Remote-Groups: '+role,'http://x/x/api/tracking'],capture_output=True,text=True).stdout
+        try: n=len(json.loads(r)['proben'])
+        except Exception: n='ERR'
+        if role=='a1-advisor' or n!=0: pass
+        print(f"{k:28} owner={str(v.get('owner_id')):24} search={v.get('search')} {role}: {n}")
+P
