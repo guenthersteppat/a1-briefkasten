@@ -62,6 +62,41 @@ def fmt(raw):
     return pre + out
 
 
+def _num(t):
+    t = str(t or '').strip()
+    if re.fullmatch(r'-?\d{1,3}(\.\d{3})+(,\d+)?', t): t = t.replace('.', '')
+    try: return float(t.replace(',', '.'))
+    except ValueError: return None
+
+
+def _fmt_num(v):
+    d = 3 if v < 1 else 2 if v < 10 else 1 if v < 100 else 0
+    return fmt(('%.*f' % (d, v)).replace('.', ','))
+
+
+def trace_fm_ts(res, lbl, sym):
+    """Spurenelement je Frischmasse (FM) und Trockenmasse (TS). Gemeldete Werte unverändert; fehlende Seite aus TS-Gehalt derselben Probe berechnet (mit *). '<' wird nicht umgerechnet."""
+    keys = {norm(lbl), norm(sym)}
+    fm = ts = None
+    for r in res:
+        n = norm(r['parameter_raw']); u = str(r.get('unit_raw') or '') + ' ' + str(r.get('basis') or '')
+        base = re.sub(r'\(ts\)$', '', n)
+        if base not in keys and n not in keys: continue
+        is_ts = n.endswith('(ts)') or re.search(r'\bTS\b', u) is not None
+        if is_ts and ts is None: ts = r
+        elif not is_ts and fm is None: fm = r
+    tsr = pick(res, ('Trockenrückstand (105°C)', 'TS', 'Trockensubstanz'))
+    tsp = _num(tsr['raw']) if tsr else None
+    if tsr and tsp is not None and 'g/kg' in str(tsr.get('unit_raw') or ''): tsp = tsp / 10
+    f_s = fmt(fm['raw']) if fm else ''; t_s = fmt(ts['raw']) if ts else ''; calc = False
+    if fm and 'mg/l' in str(fm.get('unit_raw') or ''): f_s += ' mg/l'
+    if fm and not ts and tsp and _num(fm['raw']) is not None and 'mg/l' not in str(fm.get('unit_raw') or ''):
+        t_s = _fmt_num(_num(fm['raw']) / (tsp / 100)) + '*'; calc = True
+    if ts and not fm and tsp and _num(ts['raw']) is not None:
+        f_s = _fmt_num(_num(ts['raw']) * tsp / 100) + '*'; calc = True
+    return f_s, t_s, calc
+
+
 def results(db, sample_id, source_id):
     return [dict(r) for r in db.execute(
         "SELECT parameter_raw,raw,unit_raw,basis,method FROM result WHERE sample_id=? AND source_document_id=? AND release_status='released'",
@@ -195,7 +230,7 @@ def render(db, source_id, sample_id, lab):
     c = canvas.Canvas(buf, pagesize=(W, H))
     c.setTitle('SaM-Power Auswertung ' + str(doc.get('source_report_no') or ''))
     c.setAuthor('SaM-Power GmbH')
-    used0 = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p_ in SPUREN for a in p_}
+    used0 = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p_ in SPUREN for a in p_} | {norm(a) + '(ts)' for p_ in SPUREN for a in p_}
     has2 = any(pick(cur, p_) for p_ in SPUREN) or any(norm(r['parameter_raw']) not in used0 for r in cur)
     pages = 1 if berichtsart(doc, cur) == 'sub' else 2
     cust = doc.get('label') or doc.get('customer_key') or ''
@@ -381,27 +416,37 @@ def render(db, source_id, sample_id, lab):
     x0 = L + gw + 24; w = Rr - x0
     c.setFillColor(col(GREEN)); c.rect(x0, top - 18, w, 18, stroke=0, fill=1)
     c.setFillColor(colors.white); c.setFont(FB, 10); c.drawCentredString(x0 + w / 2, top - 13, 'Ergebnisse der Spurenelement-Analyse')
-    trace_hist = [(doc, cur)] + [(h, r) for h, r in hrows if any(pick(r, p_) for p_ in SPUREN)][:2]
-    cw = [110, 44] + [(w - 154) / len(trace_hist)] * len(trace_hist)
+    trace_hist = [(h, r) for h, r in hrows if any(pick(r, p_) for p_ in SPUREN)][:2]
+    cw = [96, 52, 52] + ([(w - 200) / len(trace_hist)] * len(trace_hist) if trace_hist else []) 
+    if not trace_hist: cw[1] = cw[2] = (w - 96) / 2
     cx = [x0]
     for v in cw: cx.append(cx[-1] + v)
     y = top - 30; c.setFillColor(col(INK)); c.setFont(FB, 7.6)
-    c.drawString(cx[0] + 4, y, 'Parameter'); c.drawCentredString(cx[1] + cw[1] / 2, y, 'Einheit')
+    c.drawString(cx[0] + 4, y, 'Parameter')
+    c.drawCentredString(cx[1] + cw[1] / 2, y, 'Frischmasse'); c.drawCentredString(cx[2] + cw[2] / 2, y, 'Trockenmasse')
     for j, (d, r) in enumerate(trace_hist):
-        c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y, date_de(d.get('sampled_at') or d.get('report_date')))
-    y -= 5; c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.line(x0, y, x0 + w, y)
-    c.setFont(F, 7.6)
+        c.drawCentredString(cx[3 + j] + cw[3 + j] / 2, y, date_de(d.get('sampled_at') or d.get('report_date')))
+    c.setFont(F, 6.3)
+    c.drawCentredString(cx[1] + cw[1] / 2, y - 8, '[mg/kg FM]'); c.drawCentredString(cx[2] + cw[2] / 2, y - 8, '[mg/kg TS]')
+    for j in range(len(trace_hist)): c.drawCentredString(cx[3 + j] + cw[3 + j] / 2, y - 8, '[FM, frühere]')
+    y -= 13; c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.line(x0, y, x0 + w, y)
+    c.setFont(F, 7.6); calc = False
     if not any(pick(cur, p_) for p_ in SPUREN):
         y -= 13; c.setFillColor(col(MUTED)); c.drawString(x0 + 4, y + 3.5, 'Für diese Probe wurden keine Spurenelemente beauftragt.'); c.setFillColor(col(INK))
     else:
         for lbl, sym in SPUREN:
             y -= 12
-            rr = pick(cur, (lbl, sym))
-            c.drawString(cx[0] + 4, y + 3.5, lbl); c.drawCentredString(cx[1] + cw[1] / 2, y + 3.5, (rr or {}).get('unit_raw') or 'mg/kg')
+            fm, ts, cf = trace_fm_ts(cur, lbl, sym); calc = calc or cf
+            c.drawString(cx[0] + 4, y + 3.5, lbl)
+            c.drawCentredString(cx[1] + cw[1] / 2, y + 3.5, fm); c.drawCentredString(cx[2] + cw[2] / 2, y + 3.5, ts)
             for j, (d, r) in enumerate(trace_hist):
-                v = pick(r, (lbl, sym))
-                c.drawCentredString(cx[2 + j] + cw[2 + j] / 2, y + 3.5, fmt(v['raw']) if v else '')
+                f2, _t2, _c2 = trace_fm_ts(r, lbl, sym)
+                c.drawCentredString(cx[3 + j] + cw[3 + j] / 2, y + 3.5, f2)
             c.setStrokeColor(col(RULE)); c.setLineWidth(.4); c.line(x0, y, x0 + w, y)
+        if calc:
+            y -= 10; c.setFont(F, 6.5); c.setFillColor(col(MUTED))
+            c.drawString(x0 + 4, y + 2, '* berechnet aus dem Trockensubstanzgehalt (TS) derselben Probe, gleiches Labor. Übrige Werte wie vom Labor gemeldet.')
+            c.setFillColor(col(INK)); c.setFont(F, 7.6)
     c.setStrokeColor(col(INK)); c.setLineWidth(.6); c.rect(x0, y, w, top - y, stroke=1, fill=0)
     # --- weitere Messwerte rechts unten ---
     rest = [r for r in cur if norm(r['parameter_raw']) not in used0]

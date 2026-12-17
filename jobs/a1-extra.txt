@@ -36,6 +36,7 @@ case "$MODE" in
   fetch data/kunden_betreuer.json.p7m /tmp/kb.p7m && openssl cms -decrypt -inform PEM -in /tmp/kb.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kunden_betreuer.json; rm -f /tmp/kb.p7m
   fetch data/kunden_betreuer_crm.json.p7m /tmp/kc.p7m && openssl cms -decrypt -inform PEM -in /tmp/kc.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kunden_betreuer_crm.json; rm -f /tmp/kc.p7m
   fetch data/kundennamen.json.p7m /tmp/kn.p7m && openssl cms -decrypt -inform PEM -in /tmp/kn.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kundennamen.json; rm -f /tmp/kn.p7m
+  curl -fsS -o /tmp/sf.p7m "$G/data/sichtfreigaben.json.p7m?t=$T" 2>/dev/null && openssl cms -decrypt -inform PEM -in /tmp/sf.p7m -inkey /etc/a1-runner/server-dec.key -out $E/sichtfreigaben.json; rm -f /tmp/sf.p7m
   fetch data/kundenadressen.json.p7m /tmp/ka.p7m && openssl cms -decrypt -inform PEM -in /tmp/ka.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kundenadressen.json; rm -f /tmp/ka.p7m
   if curl -fsS -o /tmp/at.p7m "$G/data/atteste.tgz.p7m?t=$T" 2>/dev/null; then
     openssl cms -decrypt -inform DER -binary -in /tmp/at.p7m -inkey /etc/a1-runner/server-dec.key -out /tmp/at.tgz && rm -rf $E/atteste.new && mkdir -p $E/atteste.new && tar -xzf /tmp/at.tgz -C $E/atteste.new --strip-components=1 && rm -rf $E/atteste && mv $E/atteste.new $E/atteste && echo "atteste: $(ls $E/atteste | wc -l)"

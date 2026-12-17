@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+for U in korbinian.treittinger matthias.kagerl jochen.blinn; do
+ curl -s --unix-socket $X -H "Remote-User: $U" -H 'Remote-Groups: a1-advisor' http://x/x/api/tracking | python3 -c "import json,sys;p=json.load(sys.stdin)['proben'];from collections import Counter;print('$U',len(p),dict(Counter(x.get('betreuer_id') for x in p)))"
+done

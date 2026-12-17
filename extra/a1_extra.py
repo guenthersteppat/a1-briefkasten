@@ -146,17 +146,32 @@ def shared_probes(me):
         c = db(); r = {x['probe'] for x in c.execute('select * from share') if x['an'] in mine}; c.close(); return r
     except Exception: return set()
 
+def sicht_owners(sc):
+    """Eigener Betreuer + gegenseitige Sichtfreigaben (ETC/sichtfreigaben.json: {betreuer: [darf zusätzlich sehen]})."""
+    try: sf = json.loads((ETC / 'sichtfreigaben.json').read_text(encoding='utf-8'))
+    except Exception: sf = {}
+    return [sc] + [o for o in (sf.get(sc) or []) if o != sc]
+
+def tracking_scoped(sc):
+    out = None; seen = set()
+    for o in sicht_owners(sc):
+        t = build_tracking(o)
+        if out is None: out = t; seen = {x['probe'] for x in t['proben']}
+        else:
+            add = [x for x in t['proben'] if x['probe'] not in seen]; out['proben'] += add; seen |= {x['probe'] for x in add}
+    return out
+
 def probe_allowed(me, probe):
     sc = scope_owner(me)
     if sc is None: return True
     if probe in shared_probes(me): return True
-    return any(x.get('probe') == probe for x in build_tracking(sc)['proben'])
+    return any(x.get('probe') == probe for x in tracking_scoped(sc)['proben'])
 
 def customer_allowed(me, k):
     sc = scope_owner(me)
     if sc is None: return True
     o = owner_of_customer(k)
-    return bool(o) and sc in MULTI_OWNER.get(o, (o,))
+    return bool(o) and any(x in MULTI_OWNER.get(o, (o,)) for x in sicht_owners(sc))
 
 
 def _db_sample_ok(me, sid, sample, lab):
@@ -451,7 +466,7 @@ class H(BaseHTTPRequestHandler):
                 for r in rows: last.setdefault(r['probe'], []).append(r)
                 sc = scope_owner(me)
                 if sc is not None:
-                    ok = {x['probe'] for x in build_tracking(sc)['proben']} | shared_probes(me); last = {k: v for k, v in last.items() if k in ok}
+                    ok = {x['probe'] for x in tracking_scoped(sc)['proben']} | shared_probes(me); last = {k: v for k, v in last.items() if k in ok}
                 return self.send(200, {'befunde': last})
             if p == '/x/api/anfragen':
                 c = db(); rows = [dict(r) for r in c.execute('select * from anfrage order by ts desc limit 300')]; c.close()
@@ -598,7 +613,7 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/tracking':
                 sc = scope_owner(me)
                 if sc is None: return self.send(200, build_tracking(g('owner')))
-                t = build_tracking(sc); sh = shared_probes(me) - {x['probe'] for x in t['proben']}
+                t = tracking_scoped(sc); sh = shared_probes(me) - {x['probe'] for x in t['proben']}
                 if sh: t['proben'] += [x for x in build_tracking('')['proben'] if x.get('probe') in sh]
                 return self.send(200, t)
             if p == '/x/api/forum':
