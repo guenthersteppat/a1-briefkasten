@@ -168,7 +168,7 @@ def build_tracking(owner_filter):
             c = sqlite3.connect('file:' + sn[-1] + '?mode=ro&immutable=1', uri=True)
             bestand['archiv'] = c.execute('select count(*) from sample').fetchone()[0]; c.close()
     except Exception: pass
-    return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out, 'bestand': bestand}
+    return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out, 'bestand': bestand, 'versand_ab': t.get('versand_ab'), 'versand_stand': t.get('versand_stand')}
 
 def kw_mem(item, any_lab=False):
     sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
