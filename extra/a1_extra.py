@@ -23,7 +23,7 @@ def is_fuehrung(me):
     hay = (me['user'] + ' ' + str(um.get('name') or '')).lower()
     return me['role'] in ('a1-admin', 'a1-management') and any(k in hay for k in FUEHRUNG_KEYS)
 
-LABOR_KEYS = ('buchlij', 'rathje', 'tödter', 'toedter', 'todter', 'steppat', 'guntis')
+LABOR_KEYS = ('buchlij', 'rathje', 'frauz', 'tödter', 'toedter', 'todter', 'steppat', 'guntis')
 def is_labor(me):
     if me['role'] == 'a1-admin': return True
     try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8')).get(me['user'], {})
@@ -48,6 +48,7 @@ def db():
     CREATE TABLE IF NOT EXISTS handed(user TEXT PRIMARY KEY, by TEXT, at TEXT);
     CREATE TABLE IF NOT EXISTS abruf(ts TEXT, user TEXT, role TEXT, what TEXT, ref TEXT);
     CREATE TABLE IF NOT EXISTS manuell(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, art TEXT, feld TEXT, wert TEXT, einheit TEXT, labor TEXT, grund TEXT, status TEXT DEFAULT 'entwurf', freigabe_user TEXT, freigabe_ts TEXT);
+    CREATE TABLE IF NOT EXISTS anfrage(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, typ TEXT, text TEXT, status TEXT DEFAULT 'offen', erledigt_user TEXT, erledigt_ts TEXT);
     CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY, ts TEXT, von TEXT, an TEXT, probe TEXT, ref TEXT, notiz TEXT, gelesen INTEGER DEFAULT 0);
     ''')
     if c.execute('select count(*) from forum').fetchone()[0] == 0:
@@ -287,6 +288,10 @@ class H(BaseHTTPRequestHandler):
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c = db(); rows = [dict(r) for r in c.execute('select * from manuell order by ts desc limit 500')]; c.close()
                 return self.send(200, {'eintraege': rows, 'ich': me['user']})
+            if p == '/x/api/anfragen':
+                c = db(); rows = [dict(r) for r in c.execute('select * from anfrage order by ts desc limit 300')]; c.close()
+                if not is_labor(me): rows = [r for r in rows if r['user'] == me['user']]
+                return self.send(200, {'anfragen': rows})
             if p == '/x/api/shares':
                 try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8'))
                 except Exception: um = {}
@@ -457,6 +462,14 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/manuell/verwerfen':
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c.execute("update manuell set status='verworfen', freigabe_user=?, freigabe_ts=? where id=? and status='entwurf'", (me['user'], now, int(b.get('id') or 0))); c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/anfrage':
+                probe = str(b.get('probe') or '')[:80]; typ = str(b.get('typ') or '')[:80]; text = str(b.get('text') or '')[:2000]
+                if not probe or not text: return self.send(400, {'error': 'Probe und Text nötig'})
+                c.execute('insert into anfrage(ts,user,probe,typ,text) values(?,?,?,?,?)', (now, me['user'], probe, typ, text)); c.commit()
+                log_abruf(me, 'Anfrage ans Labor: ' + typ, probe); return self.send(200, {'ok': True})
+            if p == '/x/api/anfrage/erledigt':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                c.execute("update anfrage set status='erledigt', erledigt_user=?, erledigt_ts=? where id=?", (me['user'], now, int(b.get('id') or 0))); c.commit(); return self.send(200, {'ok': True})
             if p == '/x/api/share':
                 an = [str(x)[:128] for x in (b.get('an') or []) if re.fullmatch(r'[A-Za-z0-9._@-]{1,128}', str(x))][:20]
                 probe = str(b.get('probe') or '')[:80]; ref = json.dumps(b.get('ref') or {}, ensure_ascii=False)[:600]; notiz = str(b.get('notiz') or '')[:1000]
