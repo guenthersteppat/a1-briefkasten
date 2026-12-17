@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Read-only: Archiv-Snapshot Zugriff + Statistik je Kunde/Jahr. Mode: status
+set -u
+U=$(systemctl show -p User --value a1-extra 2>/dev/null); echo "service user: ${U:-?}"
+systemctl show -p ProtectSystem,ReadOnlyPaths,ReadWritePaths,InaccessiblePaths,PrivateTmp a1-extra 2>/dev/null
+ls -ld /srv /srv/a1drop /srv/a1drop/incoming; ls -l /srv/a1drop/incoming | tail -3
+[ -n "${U:-}" ] && sudo -u "$U" test -r "$(ls -t /srv/a1drop/incoming/*.sqlite | head -1)" && echo "service kann snapshot lesen" || echo "service kann snapshot NICHT lesen"
+python3 - <<'PY'
+import sqlite3,glob,os,re,collections
+snap=sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'),key=os.path.getmtime)[-1]
+s=sqlite3.connect('file:'+snap+'?mode=ro',uri=True); s.row_factory=sqlite3.Row
+print('snap',snap)
+rows=s.execute("select d.customer_key ck, substr(coalesce(d.report_date,''),1,4) y, count(*) n from sample sm join document d on d.source_id=sm.source_document_id group by 1,2").fetchall()
+byy=collections.Counter(); byc=collections.Counter()
+for r in rows: byy[r['y'] or '?']+=r['n']; byc[r['ck']]+=r['n']
+print('jahre',sorted(byy.items()))
+print('kunden gesamt',len(byc),'top',byc.most_common(15))
+print('ohne kunde',byc.get(None,0)+byc.get('',0))
+print('doc cols',[r[1] for r in s.execute('pragma table_info(document)')])
+print('sample cols',[r[1] for r in s.execute('pragma table_info(sample)')])
+print('result cols',[r[1] for r in s.execute('pragma table_info(result)')])
+PY
+echo ARCHIVSTAT DONE
