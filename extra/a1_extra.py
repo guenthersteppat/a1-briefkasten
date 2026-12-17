@@ -107,6 +107,51 @@ def build_tracking(owner_filter):
                     'portal': {'id': e[0], 'sample': e[1], 'lab': e[2]} if e else None})
     return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out}
 
+def kw_mem(item):
+    sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
+    m = sqlite3.connect(':memory:'); m.row_factory = sqlite3.Row
+    m.execute('create table pilot_eligible_sample(source_id,sample_id,laboratory,external_sample_id,sampled_at,report_date,sampling_point_id,label,customer_key,sample_label,point_label,matrix,kind,source_report_no)')
+    m.execute('create table result(parameter_raw,raw,unit_raw,basis,method,sample_id,source_document_id,release_status)')
+    for x in tracking_data().get('proben', []):
+        if not x.get('kw'): continue
+        pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
+        lb = x.get('werte_labor') or 'K&W'
+        m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), x.get('art') if x.get('art') and 'Gär' not in x.get('art','') else 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
+        for k, (v, u) in x['kw'].items():
+            m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
+    # Verlauf: gleiche Kundennummer + gleicher Behälter, gleiches Labor, aus der Portal-Datenbank ergänzen
+    def nb(x):
+        x = re.sub(r'f\d{5}', '', str(x or '').lower()); x = re.sub(r'\(.*?\)', '', x)
+        x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
+        x = re.sub(r'^s?\d{5}', '', x); return re.sub(r'[^a-z0-9]', '', x)
+    key = nb(item.get('behaelter')); lbm = item.get('werte_labor') or 'K&W'
+    for x in tracking_data().get('proben', []):
+        if x.get('kw') and str(x.get('kunde')) == str(item.get('kunde')) and nb(x.get('behaelter')) == key:
+            m.execute('update pilot_eligible_sample set sampling_point_id=? where sample_id=?', ('HIST-' + key, x['probe']))
+    if lbm == 'ALS' and key:
+        c2 = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c2.row_factory = sqlite3.Row
+        try:
+            for r in c2.execute("select * from pilot_eligible_sample where customer_key=? and laboratory='ALS'", (str(item.get('kunde')),)).fetchall():
+                if nb(r['point_label'] or r['sample_label']) != key: continue
+                sid = 'DB' + str(r['sample_id'])
+                m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, 'ALS', r['external_sample_id'], r['sampled_at'], r['report_date'], 'HIST-' + key, r['label'], r['customer_key'], r['sample_label'], r['point_label'], 'Gärprobe', 'F', r['source_report_no']))
+                for q in c2.execute("select parameter_raw,raw,unit_raw,basis,method from result where sample_id=? and source_document_id=? and release_status='released'", (r['sample_id'], r['source_id'])):
+                    m.execute('insert into result values(?,?,?,?,?,?,?,?)', (q['parameter_raw'], q['raw'], q['unit_raw'], q['basis'], q['method'], sid, 'D' + sid, 'released'))
+        finally: c2.close()
+    # Historie anderer Labore (z. B. BO) aus historie.json – je Zeile mit Labor gekennzeichnet, nicht umgerechnet
+    try: H = json.loads((ETC / 'historie.json').read_text(encoding='utf-8'))
+    except Exception: H = []
+    keys = {key, key.replace('hf', 'f')}
+    for h in H:
+        if str(h.get('kunde')) != str(item.get('kunde')): continue
+        hk = nb(h.get('stelle'))
+        if hk not in keys and hk.replace('hf', 'f') not in keys: continue
+        sid = 'H' + str(h['id'])
+        if not m.execute('select 1 from pilot_eligible_sample where sample_id=?', (sid,)).fetchone():
+            m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, h.get('labor') or '?', h.get('probe') or '–', h.get('datum'), h.get('datum'), 'HIST-' + key, '', h.get('kunde'), h.get('stelle'), h.get('stelle'), 'Gärprobe', 'F', h.get('bericht') or ''))
+        m.execute('insert into result values(?,?,?,?,?,?,?,?)', (h['param'], h['wert'], h.get('einheit') or '', h.get('bezug') or '', '', sid, 'D' + sid, 'released'))
+    return m, lbm, a1_v5pdf
+
 APP_HTML = ETC / 'app.html'
 CLASSIC_HTML = ETC / 'classic.html'
 
@@ -186,48 +231,7 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/kwpdf':
                 item = next((x for x in tracking_data().get('proben', []) if x.get('kw') and x.get('probe') == g('probe')), None)
                 if not item: return self.send(404, {'error': 'nicht gefunden'})
-                sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
-                m = sqlite3.connect(':memory:'); m.row_factory = sqlite3.Row
-                m.execute('create table pilot_eligible_sample(source_id,sample_id,laboratory,external_sample_id,sampled_at,report_date,sampling_point_id,label,customer_key,sample_label,point_label,matrix,kind,source_report_no)')
-                m.execute('create table result(parameter_raw,raw,unit_raw,basis,method,sample_id,source_document_id,release_status)')
-                for x in tracking_data().get('proben', []):
-                    if not x.get('kw'): continue
-                    pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
-                    lb = x.get('werte_labor') or 'K&W'
-                    m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), x.get('art') if x.get('art') and 'Gär' not in x.get('art','') else 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
-                    for k, (v, u) in x['kw'].items():
-                        m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
-                # Verlauf: gleiche Kundennummer + gleicher Behälter, gleiches Labor, aus der Portal-Datenbank ergänzen
-                def nb(x):
-                    x = re.sub(r'f\d{5}', '', str(x or '').lower()); x = re.sub(r'\(.*?\)', '', x)
-                    x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
-                    x = re.sub(r'^s?\d{5}', '', x); return re.sub(r'[^a-z0-9]', '', x)
-                key = nb(item.get('behaelter')); lbm = item.get('werte_labor') or 'K&W'
-                for x in tracking_data().get('proben', []):
-                    if x.get('kw') and str(x.get('kunde')) == str(item.get('kunde')) and nb(x.get('behaelter')) == key:
-                        m.execute('update pilot_eligible_sample set sampling_point_id=? where sample_id=?', ('HIST-' + key, x['probe']))
-                if lbm == 'ALS' and key:
-                    c2 = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c2.row_factory = sqlite3.Row
-                    try:
-                        for r in c2.execute("select * from pilot_eligible_sample where customer_key=? and laboratory='ALS'", (str(item.get('kunde')),)).fetchall():
-                            if nb(r['point_label'] or r['sample_label']) != key: continue
-                            sid = 'DB' + str(r['sample_id'])
-                            m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, 'ALS', r['external_sample_id'], r['sampled_at'], r['report_date'], 'HIST-' + key, r['label'], r['customer_key'], r['sample_label'], r['point_label'], 'Gärprobe', 'F', r['source_report_no']))
-                            for q in c2.execute("select parameter_raw,raw,unit_raw,basis,method from result where sample_id=? and source_document_id=? and release_status='released'", (r['sample_id'], r['source_id'])):
-                                m.execute('insert into result values(?,?,?,?,?,?,?,?)', (q['parameter_raw'], q['raw'], q['unit_raw'], q['basis'], q['method'], sid, 'D' + sid, 'released'))
-                    finally: c2.close()
-                # Historie anderer Labore (z. B. BO) aus historie.json – je Zeile mit Labor gekennzeichnet, nicht umgerechnet
-                try: H = json.loads((ETC / 'historie.json').read_text(encoding='utf-8'))
-                except Exception: H = []
-                keys = {key, key.replace('hf', 'f')}
-                for h in H:
-                    if str(h.get('kunde')) != str(item.get('kunde')): continue
-                    hk = nb(h.get('stelle'))
-                    if hk not in keys and hk.replace('hf', 'f') not in keys: continue
-                    sid = 'H' + str(h['id'])
-                    if not m.execute('select 1 from pilot_eligible_sample where sample_id=?', (sid,)).fetchone():
-                        m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, h.get('labor') or '?', h.get('probe') or '–', h.get('datum'), h.get('datum'), 'HIST-' + key, '', h.get('kunde'), h.get('stelle'), h.get('stelle'), 'Gärprobe', 'F', h.get('bericht') or ''))
-                    m.execute('insert into result values(?,?,?,?,?,?,?,?)', (h['param'], h['wert'], h.get('einheit') or '', h.get('bezug') or '', '', sid, 'D' + sid, 'released'))
+                m, lbm, a1_v5pdf = kw_mem(item)
                 a1_v5pdf.HIST_ANY_LAB = True
                 try: pdf = a1_v5pdf.render(m, 'D' + item['probe'], item['probe'], lbm)
                 finally: a1_v5pdf.HIST_ANY_LAB = False
@@ -237,6 +241,31 @@ class H(BaseHTTPRequestHandler):
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
+            if p == '/x/api/verlauf':
+                sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
+                out = []
+                def pack(db, r, lab):
+                    return {'datum': r.get('sampled_at') or r.get('report_date'), 'labor': r.get('laboratory') or lab, 'probe': r.get('external_sample_id'),
+                            'werte': [{'p': q['parameter_raw'], 'v': q['raw'], 'u': q['unit_raw'] or ''} for q in a1_v5pdf.results(db, r['sample_id'], r['source_id'])]}
+                if g('probe'):
+                    item = next((x for x in tracking_data().get('proben', []) if x.get('kw') and x.get('probe') == g('probe')), None)
+                    if not item: return self.send(404, {'error': 'nicht gefunden'})
+                    m, lbm, _ = kw_mem(item)
+                    doc = dict(m.execute('select * from pilot_eligible_sample where sample_id=?', (item['probe'],)).fetchone())
+                    a1_v5pdf.HIST_ANY_LAB = True
+                    try: rows = a1_v5pdf.history(m, doc, lbm, 12)
+                    finally: a1_v5pdf.HIST_ANY_LAB = False
+                    out = [pack(m, doc, lbm)] + [pack(m, dict(r), lbm) for r in rows]
+                else:
+                    lab = g('lab') or 'ALS'
+                    c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
+                    try:
+                        row = c.execute('select * from pilot_eligible_sample where source_id=? and sample_id=? and laboratory=?', (g('id'), g('sample'), lab)).fetchone()
+                        if not row: return self.send(404, {'error': 'nicht gefunden'})
+                        rows = a1_v5pdf.history(c, dict(row), lab, 12)
+                        out = [pack(c, dict(row), lab)] + [pack(c, dict(r), lab) for r in rows]
+                    finally: c.close()
+                return self.send(200, {'reihen': out})
             if p == '/x/api/prev':
                 lab = g('lab') or 'ALS'
                 sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
