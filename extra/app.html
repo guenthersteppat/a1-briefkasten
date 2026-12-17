@@ -177,7 +177,8 @@ function card(s){
   </div>`;
 }
 function ccToggle(el,ev){if(ev.target.closest('a,button,label,input'))return;const x=el.querySelector('.ccx');if(x)x.style.display=x.style.display==='none'?'':'none'}
-function moreSheet(p,kn){sheet(`<h3 style="margin-top:0">Probe ${esc(p)}</h3><div style="display:grid;gap:8px">
+function moreSheet(p,kn){const S=(TR&&TR.proben||[]).find(x=>x.probe===p)||{};sheet(`<h3 style="margin-top:0">Probe ${esc(p)}</h3><div style="display:grid;gap:8px">
+ ${ME.labor&&S.orig_mail?`<a class="btn" href="${esc(S.orig_mail)}" target="_blank" rel="noopener">📎 Original-Laborbericht (Outlook, Postfach Analytik)</a>`:''}
  <button class="btn" onclick="closeSheet();go('#/verlauf/t/${encodeURIComponent(p)}')">📈 Verlauf ansehen</button>
  <button class="btn ghost" onclick="closeSheet();askLab('${esc(p)}','${kn}')">✉️ Anfrage ans Labor</button>
  <button class="btn ghost" onclick="closeSheet();shareSheet('${esc(p)}',{t:'kw',probe:'${esc(p)}',kunde:'${kn}'})">👥 An Kollegen freigeben</button>
