@@ -367,8 +367,8 @@ function selBar(){let b=document.getElementById('selBar');if(!b){b=document.crea
 async function shareMany(){toastMsg('PDFs werden erstellt …');const files=[];
   for(const p of SEL){try{const r=await fetch('/x/api/kwpdf?probe='+encodeURIComponent(p),{credentials:'same-origin'});if(r.ok)files.push(new File([await r.blob()],('SaM-Auswertung_'+p+'.pdf').replace(/[^A-Za-z0-9._-]/g,'_'),{type:'application/pdf'}))}catch(e){}}
   if(!files.length){toastMsg('Keine PDFs erhalten.');return}
-  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:files.length+' SaM-Auswertungen'});return}}catch(e){if(e&&e.name==='AbortError')return}
-  files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()});toastMsg(files.length+' PDFs heruntergeladen – jetzt gesammelt anhängen.')}
+  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:files.length+' SaM-Auswertungen'});selNone();return}}catch(e){if(e&&e.name==='AbortError')return}
+  files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()});selNone();toastMsg(files.length+' PDFs heruntergeladen – Auswahl zurückgesetzt.')}
 // ---- Werte erklärt (für Vertrieb) ----
 function canErkl(){const t=((ME&&ME.user)||'')+' '+((ME&&ME.name)||'');return /steppat|guntis|wiens|boehmer|böhmer/i.test(t)}
 function erklaert(){if(!canErkl()){go('#/');return}nav('mehr');V().innerHTML=`<div class="hero"><h1>📘 Was bedeuten die Werte?</h1><p>Kurz und ohne Fachchinesisch – für das Gespräch mit dem Kunden.</p></div><div class="wrap">
