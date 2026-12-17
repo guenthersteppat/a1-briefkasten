@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+H(){ curl -s --unix-socket $X -H "Remote-User: $1" -H "Remote-Groups: $2" -H 'Accept-Encoding: identity' "http://x$3"; }
+C(){ curl -s -o /dev/null -w '%{http_code}' --unix-socket $X -H "Remote-User: $1" -H "Remote-Groups: $2" "http://x$3"; }
+ALL=$(H guntis a1-admin /x/api/tracking | python3 -c "import json,sys;print(len(json.load(sys.stdin)['proben']))")
+echo "admin alle: $ALL"
+for U in "matthias.kagerl a1-advisor" "jochen.blinn a1-management" "andy.bauermeister a1-advisor" "simone.buchlij a1-management" "unbekannt.test a1-advisor"; do
+ set -- $U
+ H $1 $2 "/x/api/tracking" > /tmp/t.json
+ python3 - "$1" <<'P'
+import json,sys
+d=json.load(open('/tmp/t.json'));p=d.get('proben',[]);b={x.get('betreuer_id') for x in p}
+print(sys.argv[1],'sieht',len(p),'Proben, Betreuer:',sorted(map(str,b))[:4])
+P
+done
+# fremde Probe für Kagerl testen
+read OWN FOREIGN <<<$(python3 - <<'P'
+import json,subprocess
+a=json.loads(subprocess.run(['curl','-s','--unix-socket','/run/a1-extra/extra.sock','-H','Remote-User: guntis','-H','Remote-Groups: a1-admin','http://x/x/api/tracking'],capture_output=True,text=True).stdout)['proben']
+own=next(x['probe'] for x in a if x.get('kw') and x.get('betreuer_id')=='matthias-kagerl')
+fo=next(x['probe'] for x in a if x.get('kw') and x.get('betreuer_id') not in (None,'matthias-kagerl'))
+print(own,fo)
+P
+)
+echo "kagerl eigene kwpdf $OWN: $(C matthias.kagerl a1-advisor "/x/api/kwpdf?probe=$OWN")"
+echo "kagerl fremde kwpdf $FOREIGN: $(C matthias.kagerl a1-advisor "/x/api/kwpdf?probe=$FOREIGN")"
+echo "kagerl fremde verlauf: $(C matthias.kagerl a1-advisor "/x/api/verlauf?probe=$FOREIGN")"
+echo "admin fremde kwpdf: $(C guntis a1-admin "/x/api/kwpdf?probe=$FOREIGN")"
+echo "kagerl befunde: $(H matthias.kagerl a1-advisor /x/api/befunde | head -c 80)"
+journalctl -u a1-extra --since "-5min" --no-pager -o cat | grep -iE "error|traceback" | tail -3

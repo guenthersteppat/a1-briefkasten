@@ -117,6 +117,55 @@ def _owner_maps():
     owners = [o for o in owners if o[0] not in MULTI_OWNER]
     return own, lab, elig, owners
 
+# ---- Serverseitige Leserechte (17.12.): Vertriebler sehen nur eigene + an sie geteilte Proben ----
+def _um(user):
+    try: return json.loads((ETC / 'users.json').read_text(encoding='utf-8')).get(user, {}) or {}
+    except Exception: return {}
+
+def scope_owner(me):
+    """None = darf alles sehen; sonst Betreuer-ID (oder '__keiner__')."""
+    um = _um(me['user'])
+    if is_labor(me) or is_fuehrung(me): return None
+    if me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True): return None
+    return um.get('owner_id') or '__keiner__'
+
+def owner_of_customer(k):
+    own, lab, elig, owners_list = owner_maps(); o = own.get(k, (None, None))[0]
+    if o is None:
+        for fn in ('kunden_betreuer_crm.json', 'kunden_betreuer.json'):
+            try:
+                kb = json.loads((ETC / fn).read_text(encoding='utf-8'))
+                if str(k) in kb: return kb[str(k)]
+            except Exception: pass
+    return o
+
+def shared_probes(me):
+    um = _um(me['user']); mine = {me['user'], str(um.get('owner_id') or '')} - {''}
+    try:
+        c = db(); r = {x['probe'] for x in c.execute('select * from share') if x['an'] in mine}; c.close(); return r
+    except Exception: return set()
+
+def probe_allowed(me, probe):
+    sc = scope_owner(me)
+    if sc is None: return True
+    if probe in shared_probes(me): return True
+    return any(x.get('probe') == probe for x in build_tracking(sc)['proben'])
+
+def customer_allowed(me, k):
+    sc = scope_owner(me)
+    if sc is None: return True
+    o = owner_of_customer(k)
+    return bool(o) and sc in MULTI_OWNER.get(o, (o,))
+
+
+def _db_sample_ok(me, sid, sample, lab):
+    try:
+        c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
+        r = c.execute('select customer_key from pilot_eligible_sample where source_id=? and sample_id=? and laboratory=?', (sid, sample, lab)).fetchone(); c.close()
+    except Exception: return False
+    return bool(r) and customer_allowed(me, r['customer_key'])
+
+
 def build_tracking(owner_filter):
     t = tracking_data(); own, lab, elig, owners_list = owner_maps(); out = []
     kb = {}
@@ -391,6 +440,9 @@ class H(BaseHTTPRequestHandler):
                 c = db(); rows = [dict(r) for r in c.execute('select * from befund order by ts')]; c.close()
                 last = {}
                 for r in rows: last.setdefault(r['probe'], []).append(r)
+                sc = scope_owner(me)
+                if sc is not None:
+                    ok = {x['probe'] for x in build_tracking(sc)['proben']} | shared_probes(me); last = {k: v for k, v in last.items() if k in ok}
                 return self.send(200, {'befunde': last})
             if p == '/x/api/anfragen':
                 c = db(); rows = [dict(r) for r in c.execute('select * from anfrage order by ts desc limit 300')]; c.close()
@@ -433,6 +485,7 @@ class H(BaseHTTPRequestHandler):
                 search = me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True)
                 return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id')), 'fuehrung': is_fuehrung(me), 'labor': is_labor(me)})
             if p == '/x/api/pdf':
+                if scope_owner(me) is not None and not _db_sample_ok(me, g('id'), g('sample'), g('lab') or 'ALS'): return self.send(403, {'error': 'keine Berechtigung'})
                 lab = g('lab') or 'ALS'
                 if lab not in ('ALS', 'K&W') or not g('id') or not g('sample'): return self.send(400, {'error': 'scope'})
                 code = '/run/a1-pilot-release/code'
@@ -460,6 +513,7 @@ class H(BaseHTTPRequestHandler):
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
             if p == '/x/api/attest':
+                if not probe_allowed(me, g('probe')): return self.send(403, {'error': 'keine Berechtigung für diese Probe'})
                 item = next((x for x in tracking_data().get('proben', []) if x.get('attest') and x.get('probe') == g('probe')), None)
                 f = (ETC / 'atteste' / (re.sub(r'[^0-9]', '', str(item.get('attest'))) + '.pdf')) if item else None
                 if not f or not f.is_file(): return self.send(404, {'error': 'Attest nicht gefunden'})
@@ -471,6 +525,7 @@ class H(BaseHTTPRequestHandler):
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
             if p == '/x/api/kwpdf':
+                if not probe_allowed(me, g('probe')): return self.send(403, {'error': 'keine Berechtigung für diese Probe'})
                 item = next((x for x in tracking_data().get('proben', []) if x.get('kw') and x.get('probe') == g('probe')), None)
                 if not item: return self.send(404, {'error': 'nicht gefunden'})
                 m, lbm, a1_v5pdf = kw_mem(item)
@@ -484,6 +539,8 @@ class H(BaseHTTPRequestHandler):
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
             if p == '/x/api/verlauf':
+                if g('probe') and not probe_allowed(me, g('probe')): return self.send(403, {'error': 'keine Berechtigung'})
+                if g('sample') and scope_owner(me) is not None and not _db_sample_ok(me, g('id'), g('sample'), g('lab') or 'ALS'): return self.send(403, {'error': 'keine Berechtigung'})
                 sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
                 out = []
                 def pack(db, r, lab):
@@ -516,6 +573,7 @@ class H(BaseHTTPRequestHandler):
                     rest.sort(key=lambda o: o.get('datum') or '', reverse=True); out = [cur] + rest[:20]
                 return self.send(200, {'reihen': out})
             if p == '/x/api/prev':
+                if scope_owner(me) is not None and not _db_sample_ok(me, g('id'), g('sample'), g('lab') or 'ALS'): return self.send(403, {'error': 'keine Berechtigung'})
                 lab = g('lab') or 'ALS'
                 sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
                 c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
@@ -529,7 +587,11 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/owners':
                 return self.send(200, [{'id': a, 'label': b} for a, b in owner_maps()[3]])
             if p == '/x/api/tracking':
-                return self.send(200, build_tracking(g('owner')))
+                sc = scope_owner(me)
+                if sc is None: return self.send(200, build_tracking(g('owner')))
+                t = build_tracking(sc); sh = shared_probes(me) - {x['probe'] for x in t['proben']}
+                if sh: t['proben'] += [x for x in build_tracking('')['proben'] if x.get('probe') in sh]
+                return self.send(200, t)
             if p == '/x/api/forum':
                 c = db()
                 fs = [dict(r) for r in c.execute('select f.*, (select count(*) from topic t where t.forum_id=f.id) topics from forum f order by f.id')]
