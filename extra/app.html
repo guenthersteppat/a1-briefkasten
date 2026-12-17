@@ -264,7 +264,7 @@ async function analyse(id,sample,lab){
 function assignSheet(k){sheet(`<h3 style="margin-top:0">Kunde ${esc(k)} zuordnen</h3><p class="sub">Wem soll der Kunde zugeordnet werden? Guntis bekommt die Anfrage im Treffpunkt.</p>
  <div class="fld"><label>Betreuer</label><select id="asTo">${OWNERS.map(o=>`<option>${esc(o.label||o.id)}</option>`).join('')}<option>anderer …</option></select></div>
  <div class="fld"><label>Notiz</label><input id="asNote" placeholder="optional"></div>
- <button class="btn" onclick="post('/x/api/forum/1/topic',{title:'Kunde ${esc(k)} zuordnen → '+document.getElementById('asTo').value,body:(document.getElementById('asNote').value||'Bitte zuordnen.')+' (aus der Analyse-Ansicht)'}).then(()=>{closeSheet();toast('Anfrage gesendet ✓')})">Anfrage senden</button>`)}
+ <button class="btn" onclick="post('/x/api/forum/1/topic',{title:'Kunde ${esc(k)} zuordnen → '+document.getElementById('asTo').value,body:(document.getElementById('asNote').value||'Bitte zuordnen.')+' (aus der Analyse-Ansicht)'}).then(()=>{closeSheet();toastMsg('Anfrage gesendet ✓')})">Anfrage senden</button>`)}
 // ---- Benachrichtigungen ----
 function notif(){
   nav('mehr');const p=ME.prefs||{};const ev=p.ereignisse||['ergebnis','nachfassen'];
@@ -282,7 +282,7 @@ function notif(){
 }
 function fill(t){return t.replace(/\{kunde\}/g,'Biogas Musterhof').replace(/\{behaelter\}/g,'Fermenter 1').replace(/\{probe\}/g,'26-160239-25').replace(/\{ampel\}/g,'🟡 Hinweis').replace(/\{datum\}/g,new Date().toLocaleDateString('de-DE'))}
 function nPrev(){$('#nPrev').textContent='Betreff: '+fill($('#nBet').value)+'\n\n'+fill($('#nTxt').value)}
-async function nSave(){const b={aktiv:$('#nAkt').value==='1',email:$('#nMail').value,betreff:$('#nBet').value,text:$('#nTxt').value,ereignisse:[...document.querySelectorAll('.nEv:checked')].map(x=>x.value)};await post('/x/api/prefs',b);ME.prefs=b;toast('Gespeichert ✓')}
+async function nSave(){const b={aktiv:$('#nAkt').value==='1',email:$('#nMail').value,betreff:$('#nBet').value,text:$('#nTxt').value,ereignisse:[...document.querySelectorAll('.nEv:checked')].map(x=>x.value)};await post('/x/api/prefs',b);ME.prefs=b;toastMsg('Gespeichert ✓')}
 // ---- Suche ----
 async function suche(){
   nav('');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Suche</div><div class="bar"><input class="grow" id="sq" placeholder="Kunde, Kundennummer, Berichtsnummer, Probe …" autofocus><select id="sl"><option>ALS</option><option>K&W</option></select><button class="btn" onclick="doSearch()">Suchen</button></div><div id="sr"></div></div>`;
@@ -358,10 +358,10 @@ function askLab(probe,kunde){sheet(`<h3 style="margin-top:0">✉️ Anfrage ans 
   <div class="fld"><label>Worum geht es?</label><select id="aqT"><option>Wert prüfen / anpassen</option><option>Nachanalyse / fehlender Parameter</option><option>Kunde / Behälter falsch zugeordnet</option><option>Bericht fehlt / Status unklar</option><option>Sonstiges</option></select></div>
   <div class="fld"><label>Nachricht</label><textarea id="aqX" rows="4" placeholder="z. B. FOS/TAC wirkt zu hoch, Kunde meldet stabilen Betrieb – bitte prüfen."></textarea></div>
   <button class="btn" id="aqB">Anfrage senden</button>`);
- $('#aqB').onclick=async()=>{const typ=$('#aqT').value,txt=$('#aqX').value.trim();if(!txt){toast('Bitte kurz beschreiben');return}
-  try{await post('/x/api/anfrage',{probe,typ,text:txt})}catch(e){toast('Portal-Eintrag fehlgeschlagen: '+e.message)}
+ $('#aqB').onclick=async()=>{const typ=$('#aqT').value,txt=$('#aqX').value.trim();if(!txt){toastMsg('Bitte kurz beschreiben');return}
+  try{await post('/x/api/anfrage',{probe,typ,text:txt})}catch(e){toastMsg('Portal-Eintrag fehlgeschlagen: '+e.message)}
   const subj=`[WICHTIG] Anfrage ans Labor: ${typ} – Probe ${probe} – ${kunde}`;const body=`${txt}\n\nProbe: ${probe}\nKunde: ${kunde}\nVon: ${ME.name||ME.user}\nPortal: ${location.origin}/`;
-  location.href=`mailto:${LAB_TO}?cc=${LAB_CC.join(',')}&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;closeSheet();toast('Anfrage im Portal gespeichert – Mail ist vorbereitet, bitte in Outlook auf Senden.')}}
+  location.href=`mailto:${LAB_TO}?cc=${LAB_CC.join(',')}&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;closeSheet();toastMsg('Anfrage im Portal gespeichert – Mail ist vorbereitet, bitte in Outlook auf Senden.')}}
 // ---- Berichte an Kollegen freigeben ----
 let SH=null;
 async function loadShares(){try{SH=await j('/x/api/shares')}catch(e){SH={an_mich:[],von_mir:[],kollegen:[]}}const n=SH.an_mich.filter(x=>!x.gelesen).length;if(n){$('#bellDot').style.display='';const c=document.getElementById('shCnt');if(c)c.innerHTML='<span class="tag bad">'+n+' neu</span>'}return SH}
@@ -371,8 +371,8 @@ async function shareSheet(probe,ref){if(!SH)await loadShares();
    <div id="shL" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px">${SH.kollegen.filter(k=>k.id!==ME.user).map(k=>`<label style="display:block;padding:5px 4px"><input type="checkbox" value="${esc(k.id)}"> ${esc(k.name)}</label>`).join('')}</div>
    <div class="fld" style="margin-top:10px"><textarea id="shN" rows="2" placeholder="Notiz (optional), z. B. „Schau mal auf FOS/TAC“"></textarea></div>
    <button class="btn" id="shB">Freigeben</button>`);
-  $('#shB').onclick=async()=>{const an=[...document.querySelectorAll('#shL input:checked')].map(i=>i.value);if(!an.length){toast('Bitte mindestens eine Person wählen');return}
-    try{await post('/x/api/share',{an,probe,ref,notiz:$('#shN').value});closeSheet();toast('Freigegeben an '+an.length+' Person'+(an.length>1?'en':'')+' ✓');SH=null}catch(e){toast('Fehler: '+e.message)}}}
+  $('#shB').onclick=async()=>{const an=[...document.querySelectorAll('#shL input:checked')].map(i=>i.value);if(!an.length){toastMsg('Bitte mindestens eine Person wählen');return}
+    try{await post('/x/api/share',{an,probe,ref,notiz:$('#shN').value});closeSheet();toastMsg('Freigegeben an '+an.length+' Person'+(an.length>1?'en':'')+' ✓');SH=null}catch(e){toastMsg('Fehler: '+e.message)}}}
 async function geteilt(){nav('mehr');await loadShares();
   const open=x=>{let r={};try{r=JSON.parse(x.ref||'{}')}catch(e){}
     return r.t==='db'?`<a class="btn sm" href="#/analyse/${encodeURIComponent(r.id)}/${encodeURIComponent(r.sample)}/${encodeURIComponent(r.lab)}" onclick="post('/x/api/share/gelesen',{id:${x.id}})">Öffnen</a>`
@@ -390,6 +390,34 @@ function plaus(s){const out=[];if(!s.kw)return out;const g=n=>{const e=Object.en
   const ts=g('trockenr')||g('trockens');if(ts&&ts.v!=null&&/gär|fermenter|f\d|ng|endlager/i.test((s.art||'')+' '+(s.behaelter||''))&&ts.v>20&&(ts.u||'').includes('%'))out.push(`TS ${ts.v} % für Gärprobe hoch`);
   Object.entries(s.kw).forEach(([k,v])=>{if((v[1]||'').trim()===''&&!/ph|fos\/tac/i.test(k))out.push(`${k}: Einheit fehlt`)});
   return out.slice(0,3)}
+
+// ---- Erreichbarkeit (intern, nur Laborteam) ----
+const ER_ART={urlaub:'🏖️ Urlaub',krank:'🤒 krank',termin:'📅 Termin',aussendienst:'🚗 Außendienst',abwesend:'⛔ nicht erreichbar',zusatz:'➕ zusätzlich erreichbar'};
+const WT=['Mo','Di','Mi','Do','Fr','Sa','So'];
+function erSlots(E,u,dISO){const d=new Date(dISO+'T12:00');const wd=String(((d.getDay()+6)%7)+1);let sl=((E.regeln[u]||{}).regel||{})[wd]||[];sl=sl.map(x=>x.slice());const ex=E.ausnahmen.filter(a=>a.user===u&&a.von<=dISO&&a.bis>=dISO);let grund='';
+ for(const a of ex){if(a.art==='zusatz'){if(a.zeit_von&&a.zeit_bis)sl.push([a.zeit_von,a.zeit_bis])}else if(a.zeit_von&&a.zeit_bis){sl=sl.flatMap(([v,b])=>{const r=[];if(v<a.zeit_von)r.push([v,a.zeit_von<b?a.zeit_von:b]);if(b>a.zeit_bis)r.push([a.zeit_bis>v?a.zeit_bis:v,b]);return r});grund=ER_ART[a.art]}else{sl=[];grund=ER_ART[a.art]}}
+ return {sl:sl.sort(),grund}}
+function erHeuteTxt(E){const t=new Date().toISOString().slice(0,10);const parts=E.team.map(m=>{const r=erSlots(E,m.id,t);return r.sl.length?`${m.name.split(' ')[0]} ${r.sl.map(x=>x.join('–')).join(', ')}`:null}).filter(Boolean);return parts.length?'· heute: '+parts.join(' · '):'· heute: noch niemand eingetragen'}
+async function erLoad(){let E;try{E=await j('/x/api/erreich')}catch(e){const h=document.getElementById('errHeute');if(h)h.textContent='';return}window._ER=E;const h=document.getElementById('errHeute');if(h)h.textContent=erHeuteTxt(E);erDraw()}
+function erDraw(){const E=window._ER,b=document.getElementById('errBox');if(!E||!b)return;const days=[...Array(14)].map((_,i)=>new Date(Date.now()+i*864e5).toISOString().slice(0,10));
+ const mine=(E.regeln[E.ich]||{}).regel||{};
+ b.innerHTML=`<div class="sub" style="margin-bottom:8px">Intern fürs Analytik-Team. Für den Vertrieb unsichtbar. Jede Person pflegt nur ihre eigenen Zeiten.</div>
+ <div style="overflow:auto"><table><thead><tr><th>Wer</th>${days.map(d=>{const x=new Date(d+'T12:00');return `<th style="font-size:11px">${WT[(x.getDay()+6)%7]}<br>${d.slice(8)}.${d.slice(5,7)}</th>`}).join('')}</tr></thead><tbody>
+ ${E.team.map(m=>`<tr><td><b>${esc(m.name)}</b>${(E.regeln[m.id]||{}).telefon?`<div class="sub">${esc(E.regeln[m.id].telefon)}</div>`:''}</td>${days.map(d=>{const r=erSlots(E,m.id,d);return `<td style="font-size:11px;background:${r.sl.length?'#7DB32A33':r.grund?'#d6454522':'transparent'}">${r.sl.length?r.sl.map(x=>x.join('–')).join('<br>'):(r.grund||'')}</td>`}).join('')}</tr>`).join('')}</tbody></table></div>
+ <details style="margin-top:12px"><summary class="ttl" style="cursor:pointer;font-size:15px">⚙️ Meine Regelzeiten</summary>
+ <div class="sub">Zeiten, in denen du normalerweise telefonisch erreichbar bist (leer = nicht erreichbar).</div>
+ ${WT.map((w,i)=>{const s=(mine[String(i+1)]||[])[0]||['',''];return `<div style="display:flex;gap:6px;align-items:center;margin:4px 0"><b style="width:28px">${w}</b><input type="time" id="erv${i+1}" value="${s[0]}"> – <input type="time" id="erb${i+1}" value="${s[1]}"></div>`}).join('')}
+ <div style="margin:6px 0"><input id="erTel" placeholder="Durchwahl / Handy (optional)" value="${esc((E.regeln[E.ich]||{}).telefon||'')}"></div>
+ <button class="btn sm" onclick="erSaveRegel()">Regelzeiten speichern</button></details>
+ <details style="margin-top:12px"><summary class="ttl" style="cursor:pointer;font-size:15px">➕ Ausnahme eintragen (Urlaub, krank, Termin …)</summary>
+ <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><select id="erArt">${Object.entries(ER_ART).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select>
+ <label class="sub">von <input type="date" id="erVon"></label><label class="sub">bis <input type="date" id="erBis"></label>
+ <label class="sub">Uhrzeit (optional) <input type="time" id="erZv"> – <input type="time" id="erZb"></label><input id="erNotiz" placeholder="Notiz (optional)"></div>
+ <button class="btn sm" style="margin-top:6px" onclick="erSaveAus()">Eintragen</button></details>
+ ${E.ausnahmen.filter(a=>a.user===E.ich).length?`<div class="sub" style="margin-top:10px">Meine Ausnahmen: ${E.ausnahmen.filter(a=>a.user===E.ich).map(a=>`<span class="tag">${ER_ART[a.art]} ${fmt(a.von)}${a.bis!==a.von?'–'+fmt(a.bis):''}${a.zeit_von?' '+a.zeit_von+'–'+a.zeit_bis:''} <a href="#" onclick="event.preventDefault();erDel(${a.id})">✕</a></span>`).join(' ')}</div>`:''}`}
+async function erSaveRegel(){const r={};for(let i=1;i<=7;i++){const v=document.getElementById('erv'+i).value,b=document.getElementById('erb'+i).value;r[i]=v&&b&&b>v?[[v,b]]:[]}try{await post('/x/api/erreich/regel',{regel:r,telefon:document.getElementById('erTel').value});toastMsg('Gespeichert');erLoad()}catch(e){toastMsg('Fehler beim Speichern')}}
+async function erSaveAus(){const v=document.getElementById('erVon').value;if(!v){toastMsg('Bitte Datum wählen');return}try{await post('/x/api/erreich/ausnahme',{art:document.getElementById('erArt').value,von:v,bis:document.getElementById('erBis').value||v,zeit_von:document.getElementById('erZv').value,zeit_bis:document.getElementById('erZb').value,notiz:document.getElementById('erNotiz').value});toastMsg('Eingetragen');erLoad()}catch(e){toastMsg('Fehler – Datum prüfen')}}
+async function erDel(id){try{await post('/x/api/erreich/ausnahme/loeschen',{id});erLoad()}catch(e){}}
 async function labor(){
   nav('mehr');if(!TR)await loadTracking();let BF={};try{BF=(await j('/x/api/befunde')).befunde||{}}catch(e){}window._BF=BF;
   let P=TR.proben.filter(s=>s.probe!=='–');const labsAll=[...new Set(P.map(s=>s.labor).filter(Boolean))].sort();
@@ -406,6 +434,7 @@ async function labor(){
   V().innerHTML=`<div class="hero"><h1>🧪 Laborcockpit</h1><p>Was ist heute zu tun? Eingang, Überfälliges, kritische Befunde, Plausibilität, Zuordnung.</p>
    <div class="kpis">${tile(offen.length,'offene Proben',neu.length+' neu (3 Tage)','','lb-neu')}${tile(ueber.length,'überfällig','beim Labor nachhaken','#d64545','lb-ueber')}${tile(krit.length,'kritische Befunde','fachlich prüfen','#e0b020','lb-krit')}${tile(warten.length,'gemeldet','Werte fehlen noch','','lb-wart')}</div></div>
    <div class="wrap">${ME.labor?`<details class="card" id="lb-man" ${LB.man?'open':''} ontoggle="LB.man=this.open"><summary class="ttl" style="cursor:pointer">✍️ Werte manuell erfassen / korrigieren <span class="sub">(aufklappen)</span></summary><div id="manBox" style="margin-top:10px"><div class="sub">lädt …</div></div></details>`:''}
+   ${ME.labor?`<details class="card" id="lb-err" ${LB.err?'open':''} ontoggle="LB.err=this.open"><summary class="ttl" style="cursor:pointer">📅 Erreichbarkeit Analytik-Team <span class="sub" id="errHeute">lädt …</span></summary><div id="errBox" style="margin-top:10px"></div></details>`:''}
    <div class="bar"><select onchange="LB.lab=this.value;labor()"><option value="">Alle Labore</option>${labsAll.map(l=>`<option ${l===LB.lab?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
    <div class="card"><div class="ttl">Probenpipeline</div><div style="display:flex;gap:6px;margin-top:10px">${pipe.map(([t,n],i)=>`<div style="flex:${Math.max(1,n)};min-width:90px;background:${['#d9e8c4','#b5d58a','#e8d38a','#7DB32A'][i]};border-radius:10px;padding:8px"><b>${n}</b><div class="sub">${t}</div></div>`).join('')}</div></div>
    <div class="card" style="overflow:auto"><div class="ttl">SLA je Labor</div><table><thead><tr><th>Labor</th><th>unterwegs</th><th>überfällig</th><th>gemeldet</th><th>fertig 14 T</th><th>Median Durchlauf</th></tr></thead><tbody>
@@ -422,7 +451,7 @@ async function labor(){
    <div class="dayh">📨 Anfragen vom Vertrieb <span class="sub" id="aqCnt"></span></div><div class="card" id="aqBox"><div class="sub">lädt …</div></div>
    <div class="card"><div class="ttl">✅ Vier-Augen-Freigabe</div><div class="sub">Kommt als Nächstes: Bericht prüfen → kommentieren → zweite Person gibt frei. Grundsatz: Das System unterstützt, der Mensch entscheidet. Fehlende oder nicht bewertbare Daten sind grau, nie grün.</div></div>
    </div>`;
-  if(ME.labor)manBox();aqBox();
+  if(ME.labor){manBox();erLoad()}aqBox();
 }
 async function aqBox(){let d;try{d=await j('/x/api/anfragen')}catch(e){return}const A=d.anfragen||[],o=A.filter(x=>x.status==='offen');$('#aqCnt').textContent='· '+o.length+' offen';
   $('#aqBox').innerHTML=A.slice(0,40).map(x=>`<div class="sub" style="padding:6px 0;border-bottom:1px solid var(--line)">${x.status==='offen'?'<span class="tag bad">offen</span>':'<span class="tag ok">erledigt</span>'} <b>${esc(x.probe)}</b> · ${esc(x.typ)} · von ${esc(x.user)} · ${new Date(x.ts).toLocaleString('de-DE')}<br>${esc(x.text)} ${x.status==='offen'&&ME.labor?`<button class="btn sm" onclick="post('/x/api/anfrage/erledigt',{id:${x.id}}).then(()=>aqBox())">erledigt</button>`:''}</div>`).join('')||'<div class="sub">Keine Anfragen.</div>'}
@@ -444,7 +473,7 @@ function bfSheet(p){const s=TR.proben.find(x=>x.probe===p)||{};const L=(window._
   ${L.length?`<div class="dayh">Historie</div>${L.map(r=>`<div class="sub">${new Date(r.ts).toLocaleString('de-DE')} · ${esc(r.user)} · ${esc((BFL[r.status]||['',r.status])[1])}${r.kommentar?' – '+esc(r.kommentar):''}</div>`).join('')}`:''}`)}
 async function bfSet(p,st,silent){const s=TR.proben.find(x=>x.probe===p)||{};const k=(document.getElementById('bfK')||{}).value||'';
   let bu='';try{const sh=SH||await loadShares();const cand=(sh.kollegen||[]).find(x=>(s.betreuer||'').toLowerCase().includes((x.name||'').toLowerCase().split(' ').pop()||'#'));bu=cand?cand.id:''}catch(e){}
-  try{await post('/x/api/befund',{probe:p,status:st,kommentar:k,betreuer_user:st==='bestaetigt'?bu:'',kunde:s.kunde_name||s.kunde_text||''});if(!silent){closeSheet();toast('Gespeichert ✓'+(st==='bestaetigt'&&bu?' – Betreuer informiert':''));labor()}}catch(e){toast('Fehler: '+e.message+' (Begründung nötig?)')}}
+  try{await post('/x/api/befund',{probe:p,status:st,kommentar:k,betreuer_user:st==='bestaetigt'?bu:'',kunde:s.kunde_name||s.kunde_text||''});if(!silent){closeSheet();toastMsg('Gespeichert ✓'+(st==='bestaetigt'&&bu?' – Betreuer informiert':''));labor()}}catch(e){toastMsg('Fehler: '+e.message+' (Begründung nötig?)')}}
 async function manBox(){let d;try{d=await j('/x/api/manuell')}catch(e){return}
   const E=d.eintraege||[],ent=E.filter(x=>x.status==='entwurf'),fr=E.filter(x=>x.status==='freigegeben').slice(0,30);
   const FEL=['kunde','kunde_text','behaelter','art','status','probenahme','eingang','berichtsdatum','bericht'];
@@ -458,13 +487,13 @@ async function manBox(){let d;try{d=await j('/x/api/manuell')}catch(e){return}
    <button class="btn" onclick="manSave()">Als Entwurf speichern</button>
    <div class="dayh">Wartet auf zweite Freigabe <span class="sub">· ${ent.length}</span></div>
    ${ent.map(x=>`<div class="sub" style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(x.probe)}</b> · ${esc(x.feld)} = <b>${esc(x.wert)}</b> ${esc(x.einheit||'')} ${x.labor?'('+esc(x.labor)+')':''} · ${esc(x.grund)} · von ${esc(x.user)}
-     ${x.user!==d.ich?`<button class="btn sm" onclick="post('/x/api/manuell/freigabe',{id:${x.id}}).then(()=>{toast('Freigegeben ✓');TR=null;labor()}).catch(e=>toast('Fehler '+e.message))">Freigeben</button>`:'<span class="tag">eigene Eingabe – zweite Person gibt frei</span>'} <button class="btn sm ghost" onclick="post('/x/api/manuell/verwerfen',{id:${x.id}}).then(()=>labor())">Verwerfen</button></div>`).join('')||'<div class="sub">Keine offenen Entwürfe.</div>'}
+     ${x.user!==d.ich?`<button class="btn sm" onclick="post('/x/api/manuell/freigabe',{id:${x.id}}).then(()=>{toastMsg('Freigegeben ✓');TR=null;labor()}).catch(e=>toastMsg('Fehler '+e.message))">Freigeben</button>`:'<span class="tag">eigene Eingabe – zweite Person gibt frei</span>'} <button class="btn sm ghost" onclick="post('/x/api/manuell/verwerfen',{id:${x.id}}).then(()=>labor())">Verwerfen</button></div>`).join('')||'<div class="sub">Keine offenen Entwürfe.</div>'}
    <div class="dayh">Zuletzt freigegeben</div>${fr.map(x=>`<div class="sub" style="padding:3px 0">${esc(x.probe)} · ${esc(x.feld)} = ${esc(x.wert)} ${esc(x.einheit||'')} · ${esc(x.user)} → frei: ${esc(x.freigabe_user)} (${new Date(x.freigabe_ts).toLocaleString('de-DE')})</div>`).join('')||'<div class="sub">–</div>'}`;
   const P=document.getElementById('mP');P.onchange=()=>{const s=TR.proben.find(x=>x.probe===P.value);if(s)document.getElementById('mL').value=s.werte_labor||s.labor||''};
 }
 async function manSave(){const art=$('#mA').value;const b={probe:$('#mP').value.trim(),art,feld:art==='wert'?$('#mPa').value.trim():$('#mF').value,wert:$('#mW').value,einheit:$('#mE').value,labor:$('#mL').value,grund:$('#mG').value.trim()};
-  if(!b.probe||!b.feld||!b.grund){toast('Probe, Parameter/Feld und Grund bitte ausfüllen');return}
-  try{await post('/x/api/manuell',b);toast('Entwurf gespeichert – jetzt zweite Person freigeben lassen');labor()}catch(e){toast('Fehler: '+e.message)}}
+  if(!b.probe||!b.feld||!b.grund){toastMsg('Probe, Parameter/Feld und Grund bitte ausfüllen');return}
+  try{await post('/x/api/manuell',b);toastMsg('Entwurf gespeichert – jetzt zweite Person freigeben lassen');labor()}catch(e){toastMsg('Fehler: '+e.message)}}
 // ---- Abrufprotokoll ----
 async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class="skel"></div></div>';
   let d;try{d=await j('/x/api/abrufe')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Nur für die Führung sichtbar.</div></div>';return}
@@ -525,9 +554,18 @@ async function fuehrung(){nav('mehr');if(!TR)await loadTracking();
 function fuDrill(label,lab){const P=(window._FUP||[]).filter(s=>{const m=(s.eingang||s.berichtsdatum||'').slice(0,7);return m&&(m.slice(5)+'/'+m.slice(2,4))===label&&s.labor===lab});fuShow(`${lab} · ${label}`,P)}
 function fuList(k){fuShow('Sofort melden (rot)',window._FURot||[])}
 function fuShow(t,P){document.getElementById('fuL').innerHTML=`<div class="dayh">${esc(t)} <span class="sub">· ${P.length}</span></div><div class="grid2">${P.slice(0,60).map(card).join('')}</div>`;document.getElementById('fuL').scrollIntoView({behavior:'smooth'})}
+
+function msAdmin(){nav('mehr');V().innerHTML=`<div class="hero"><h1>🔐 Microsoft-Login einrichten</h1><p>Nur für dich als Admin. Das Geheimwort wird geschützt auf dem Server abgelegt (nur der Portaldienst kann es lesen) und hier nie wieder angezeigt.</p></div><div class="wrap"><div class="card" id="msBox"><div class="sub">lädt …</div></div></div>`;
+ j('/x/api/ms-login').then(d=>{document.getElementById('msBox').innerHTML=`<div class="sub">Stand: ${d.stand?esc(d.stand.replace('T',' ')):'noch nichts hinterlegt'} · Geheimwort: <b>${d.secret_gesetzt?'✅ hinterlegt':'❌ fehlt'}</b></div>
+ <label class="sub">Verzeichnis-ID (Tenant ID) aus Heidis Mail<br><input id="msT" value="${esc(d.tenant)}" style="width:100%"></label><br>
+ <label class="sub">Anwendungs-ID (Client ID) aus Heidis Mail<br><input id="msC" value="${esc(d.client_id)}" style="width:100%"></label><br>
+ <label class="sub">Geheimer Clientschlüssel (Wert) – selbst eintippen oder einfügen<br><input id="msS" type="password" autocomplete="off" style="width:100%" placeholder="${d.secret_gesetzt?'leer lassen = unverändert':''}"></label><br>
+ <button class="btn" onclick="msSave()">Speichern</button><div class="sub" style="margin-top:8px">Danach Claude kurz Bescheid sagen: „MS-Daten sind drin“.</div>`}).catch(()=>{document.getElementById('msBox').innerHTML='<div class="empty">Nur für Admin.</div>'})}
+async function msSave(){try{const r=await post('/x/api/ms-login',{tenant:document.getElementById('msT').value,client_id:document.getElementById('msC').value,secret:document.getElementById('msS').value});document.getElementById('msS').value='';toastMsg(r.secret_gesetzt?'Gespeichert ✅':'Gespeichert (Geheimwort fehlt noch)');msAdmin()}catch(e){toastMsg('Fehler beim Speichern')}}
 // ---- Mehr ----
 function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
   ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
+  ${ME.role==='a1-admin'&&ME.fuehrung?`<div class="card click" onclick="go('#/msadmin')"><div class="ttl">🔐 Microsoft-Login einrichten</div><div class="sub">Daten aus Heidis Mail eintragen (nur Admin)</div></div>`:''}
   ${canErkl()?`<div class="card click" onclick="go('#/erklaert')"><div class="ttl">📘 Was bedeuten die Werte?</div><div class="sub">FOS/TAC, pH, Säuren & Co. einfach erklärt</div></div>`:''}
   <div class="card click" onclick="go('#/geteilt')"><div class="ttl">👥 Mit mir geteilt <span id="shCnt"></span></div><div class="sub">Berichte, die Kolleg:innen für dich freigegeben haben – und was du geteilt hast</div></div>
   <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
@@ -545,7 +583,7 @@ async function route(){
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
-   if(h==='#/geteilt')return geteilt();if(h==='#/erklaert')return erklaert();
+   if(h==='#/msadmin')return msAdmin();if(h==='#/geteilt')return geteilt();if(h==='#/erklaert')return erklaert();
    if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
    if(h==='#/benachrichtigungen')return notif();if(h==='#/suche')return suche();

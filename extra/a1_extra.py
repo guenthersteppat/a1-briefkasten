@@ -50,6 +50,8 @@ def db():
     CREATE TABLE IF NOT EXISTS manuell(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, art TEXT, feld TEXT, wert TEXT, einheit TEXT, labor TEXT, grund TEXT, status TEXT DEFAULT 'entwurf', freigabe_user TEXT, freigabe_ts TEXT);
     CREATE TABLE IF NOT EXISTS befund(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, status TEXT, kommentar TEXT);
     CREATE TABLE IF NOT EXISTS anfrage(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, typ TEXT, text TEXT, status TEXT DEFAULT 'offen', erledigt_user TEXT, erledigt_ts TEXT);
+    CREATE TABLE IF NOT EXISTS erreich_regel(user TEXT PRIMARY KEY, regel TEXT, telefon TEXT, ts TEXT);
+    CREATE TABLE IF NOT EXISTS erreich_ausn(id INTEGER PRIMARY KEY, user TEXT, von TEXT, bis TEXT, art TEXT, zeit_von TEXT, zeit_bis TEXT, notiz TEXT, ts TEXT);
     CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY, ts TEXT, von TEXT, an TEXT, probe TEXT, ref TEXT, notiz TEXT, gelesen INTEGER DEFAULT 0);
     ''')
     if c.execute('select count(*) from forum').fetchone()[0] == 0:
@@ -289,6 +291,27 @@ class H(BaseHTTPRequestHandler):
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c = db(); rows = [dict(r) for r in c.execute('select * from manuell order by ts desc limit 500')]; c.close()
                 return self.send(200, {'eintraege': rows, 'ich': me['user']})
+            if p == '/x/api/erreich':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8'))
+                except Exception: um = {}
+                team = []
+                for u, v in um.items():
+                    if not isinstance(v, dict): continue
+                    hay = (u + ' ' + str(v.get('name') or '')).lower()
+                    if any(k in hay for k in LABOR_KEYS): team.append({'id': u, 'name': v.get('name') or u})
+                if me['user'] not in [t['id'] for t in team]: team.append({'id': me['user'], 'name': (um.get(me['user'], {}) or {}).get('name') or me['user']})
+                c = db()
+                regeln = {r['user']: {'regel': json.loads(r['regel'] or '{}'), 'telefon': r['telefon'], 'ts': r['ts']} for r in c.execute('select * from erreich_regel')}
+                heute = datetime.date.today().isoformat()
+                ausn = [dict(r) for r in c.execute('select * from erreich_ausn where bis>=? order by von', (heute,))]; c.close()
+                return self.send(200, {'team': sorted(team, key=lambda x: x['name']), 'regeln': regeln, 'ausnahmen': ausn, 'ich': me['user']})
+            if p == '/x/api/ms-login':
+                if not (me['role'] == 'a1-admin' and is_fuehrung(me)): return self.send(403, {'error': 'nur Admin'})
+                f = STATE / 'ms_login.json'
+                try: d = json.loads(f.read_text(encoding='utf-8'))
+                except Exception: d = {}
+                return self.send(200, {'tenant': d.get('tenant', ''), 'client_id': d.get('client_id', ''), 'secret_gesetzt': bool(d.get('secret')), 'stand': d.get('ts', '')})
             if p == '/x/api/befunde':
                 c = db(); rows = [dict(r) for r in c.execute('select * from befund order by ts')]; c.close()
                 last = {}
@@ -468,6 +491,37 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/manuell/verwerfen':
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c.execute("update manuell set status='verworfen', freigabe_user=?, freigabe_ts=? where id=? and status='entwurf'", (me['user'], now, int(b.get('id') or 0))); c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/erreich/regel':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                rg = b.get('regel') or {}; clean = {}
+                for d in ('1','2','3','4','5','6','7'):
+                    sl = rg.get(d) or []
+                    clean[d] = [[str(a)[:5], str(z)[:5]] for a, z in sl[:3] if re.fullmatch(r'\d\d:\d\d', str(a)) and re.fullmatch(r'\d\d:\d\d', str(z))]
+                tel = re.sub(r'[^0-9+ /-]', '', str(b.get('telefon') or ''))[:30]
+                c.execute('insert into erreich_regel(user,regel,telefon,ts) values(?,?,?,?) on conflict(user) do update set regel=excluded.regel,telefon=excluded.telefon,ts=excluded.ts', (me['user'], json.dumps(clean), tel, now))
+                c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/erreich/ausnahme':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                art = str(b.get('art') or '')
+                if art not in ('urlaub', 'krank', 'termin', 'aussendienst', 'zusatz', 'abwesend'): return self.send(400, {'error': 'Art'})
+                von = str(b.get('von') or '')[:10]; bis = str(b.get('bis') or von)[:10]
+                if not re.fullmatch(r'\d{4}-\d\d-\d\d', von) or not re.fullmatch(r'\d{4}-\d\d-\d\d', bis) or bis < von: return self.send(400, {'error': 'Datum'})
+                zv = str(b.get('zeit_von') or '')[:5]; zb = str(b.get('zeit_bis') or '')[:5]
+                c.execute('insert into erreich_ausn(user,von,bis,art,zeit_von,zeit_bis,notiz,ts) values(?,?,?,?,?,?,?,?)', (me['user'], von, bis, art, zv, zb, str(b.get('notiz') or '')[:200], now))
+                c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/erreich/ausnahme/loeschen':
+                c.execute('delete from erreich_ausn where id=? and user=?', (int(b.get('id') or 0), me['user'])); c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/ms-login':
+                if not (me['role'] == 'a1-admin' and is_fuehrung(me)): return self.send(403, {'error': 'nur Admin'})
+                f = STATE / 'ms_login.json'
+                try: d = json.loads(f.read_text(encoding='utf-8'))
+                except Exception: d = {}
+                for k in ('tenant', 'client_id'):
+                    if b.get(k): d[k] = re.sub(r'[^A-Za-z0-9.-]', '', str(b[k]))[:64]
+                if b.get('secret'): d['secret'] = str(b['secret']).strip()[:256]
+                d['ts'] = now; d['von'] = me['user']
+                f.write_text(json.dumps(d), encoding='utf-8'); os.chmod(f, 0o600)
+                log_abruf(me, 'MS-Login-Daten hinterlegt', ''); return self.send(200, {'ok': True, 'secret_gesetzt': bool(d.get('secret'))})
             if p == '/x/api/befund':
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 st = str(b.get('status') or '')
