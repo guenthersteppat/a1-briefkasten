@@ -169,7 +169,7 @@ def _db_sample_ok(me, sid, sample, lab):
 
 def pdf_name(item, prefix=''):
     """Dateiname mit Kundenname vorn: <Kunde>_<KdNr>_<Behälter>_<Probe>.pdf"""
-    nm = owner_maps()[1].get(item.get('kunde')) or item.get('kunde_text') or ''
+    nm = owner_maps()[1].get(item.get('kunde')) or re.sub(r'^\s*\d+\s*', '', str(item.get('kunde_text') or ''))
     t = '_'.join(x for x in (prefix, str(nm), str(item.get('kunde') or ''), str(item.get('behaelter') or ''), str(item.get('probe') or '')) if x and x != 'None')
     for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('Ä', 'Ae'), ('Ö', 'Oe'), ('Ü', 'Ue'), ('ß', 'ss')): t = t.replace(a, b)
     t = re.sub(r'[^A-Za-z0-9._-]+', '_', t).strip('_')
@@ -529,7 +529,7 @@ class H(BaseHTTPRequestHandler):
                 pdf = f.read_bytes()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
-                self.send_header('Content-Disposition', 'inline; filename="' + pdf_name(item, 'Futterattest') + '"')
+                self.send_header('Content-Disposition', 'inline; filename="' + pdf_name(dict(item, behaelter=''), 'Futterattest') + '"')
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
