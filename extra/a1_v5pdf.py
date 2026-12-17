@@ -173,6 +173,14 @@ def render(db, source_id, sample_id, lab):
         c.setFont(F, 9.5); c.drawRightString(Rr, H - 40, f'Seite {pno} von {pages}')
         c.setStrokeColor(col(INK)); c.setLineWidth(.8); c.line(L, H - 45, Rr, H - 45)
         c.setFont(FB, 10); c.drawString(L, H - 64, str(cust)[:90])
+        try:
+            import json as _j
+            _a = _j.load(open('/etc/a1-extra/kundenadressen.json', encoding='utf-8')).get(str(doc.get('customer_key') or ''))
+        except Exception: _a = None
+        if _a:
+            c.setFont(F, 8.5)
+            if _a.get('strasse'): c.drawString(L, H - 76, _a['strasse'][:45])
+            c.drawString(L, H - 87, (' '.join(x for x in (_a.get('plz'), _a.get('ort')) if x) + (', ' + _a['land'] if _a.get('land') else ''))[:45])
         if LOGO.is_file():
             c.drawImage(str(LOGO), Rr - 150, H - 140, width=150, height=75, mask='auto', preserveAspectRatio=True)
         c.setFont(FB, 8.5); c.drawString(Rr - 290, H - 86, 'SaM-Power GmbH')
