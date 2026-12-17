@@ -138,6 +138,10 @@ function statusText(s){
   if(s.stufe===1)return `Angemeldet – Probe ist auf dem Weg ins Labor · seit ${wd} Werktag${wd===1?'':'en'}`;
   return `Im Labor (Analyse läuft) · ${wd} Werktag${wd===1?'':'e'} seit Eingang`+(s.soll?` · erwartet bis ${fmt(s.soll)}`:'');
 }
+function plain(s){const a=kwAmpel(s);const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);
+  const C={rot:['#d64545','🔴 Auffällig – bitte zeitnah mit dem Kunden sprechen'],gelb:['#e0b020','🟡 Beobachten – ein Wert liegt im Hinweisbereich'],gruen:['#7DB32A','🟢 Biologie im Rahmen – keine Auffälligkeiten'],grau:['#999','⚪ Nicht bewertbar – zu wenige Kernwerte (z. B. nur Spurenelemente/Futter)']}[a||'grau'];
+  const why=e.hits.slice(0,2).map(h=>h.c.text_original).join(' · ');
+  return `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${C[0]}18;border-left:4px solid ${C[0]}"><b>${C[1]}</b>${why?`<div class="sub">${esc(why)}</div>`:''}<div class="sub"><a href="#/erklaert" onclick="event.stopPropagation()">Was bedeuten die Werte?</a></div></div>`}
 function kname(s){const n=s.kunde_name||s.kunde_text;if(n)return esc(n);if(s.kunde)return 'Kunde '+esc(s.kunde)+' <span class="tag warn">Name fehlt</span>';return '<span class="tag warn">Kunde noch nicht zugeordnet</span>'}
 const SK={ergebnis:['berichtsdatum','Ergebnis'],eingang:['eingang','Labor-Eingang'],probenahme:['probenahme','Probenahme']};
 function curSort(){return STATE.sort||({unterwegs:'eingang',neu:'ergebnis',nachfassen:'eingang',alle:'ergebnis'}[STATE.tab]||'ergebnis')}
@@ -151,7 +155,8 @@ function card(s){
    <div class="sub">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
    ${s[SK[curSort()][0]]?`<div style="margin:6px 0 2px"><span class="tag ok">${SK[curSort()][1]} ${fmt(s[SK[curSort()][0]])}</span>${s.berichtsdatum&&curSort()!=='ergebnis'?` <span class="tag">Ergebnis ${fmt(s.berichtsdatum)}</span>`:''}</div>`:''}
    ${trackBar(s)}<div class="msg">${s.kw?('Ergebnis von '+esc(s.werte_labor||'K&W/NESLab')+' ist da ('+(s.bericht?'Prüfbericht '+esc(s.bericht)+' ':'Ergebnisübersicht ')+'vom '+fmt(s.berichtsdatum)+').'):statusText(s)}</div>
-   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button> <button class="btn sm ghost" onclick="event.stopPropagation();go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈 Verlauf</button> <button class="btn sm ghost" onclick="event.stopPropagation();askLab('${esc(s.probe)}','${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}')">✉️ Anfrage ans Labor</button> <button class="btn sm ghost" onclick="event.stopPropagation();shareSheet('${esc(s.probe)}',{t:'kw',probe:'${esc(s.probe)}',kunde:'${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}'})">👥 Freigeben</button></div>`:''}
+   ${s.kw?plain(s):''}
+   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><label class="btn sm ghost" onclick="event.stopPropagation()"><input type="checkbox" class="selpdf" data-p="${esc(s.probe)}" ${SEL.has(s.probe)?'checked':''} onchange="selToggle('${esc(s.probe)}',this.checked)"> auswählen</label> <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button> <button class="btn sm ghost" onclick="event.stopPropagation();go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈 Verlauf</button> <button class="btn sm ghost" onclick="event.stopPropagation();askLab('${esc(s.probe)}','${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}')">✉️ Anfrage ans Labor</button> <button class="btn sm ghost" onclick="event.stopPropagation();shareSheet('${esc(s.probe)}',{t:'kw',probe:'${esc(s.probe)}',kunde:'${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}'})">👥 Freigeben</button></div>`:''}
    ${s.nachfassen?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a><span class="sub" style="align-self:center">Auftrag ${esc(s.auftrag||'')}</span></div>`:''}
   </div>`;
 }
@@ -189,7 +194,7 @@ async function home(tab){
     <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
     ${grouped(p.slice(0,120))||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}
     ${p.length>120?`<div class="foot">${p.length-120} weitere – nutze die Suche oben.</div>`:''}
-    <div class="foot">Gesamt = ${c.alle} Proben im Probenverlauf 2026${TR.bestand&&TR.bestand.freigegeben?` · ${TR.bestand.freigegeben} freigegebene Analysen in der Datenbank`:''}${TR.bestand&&TR.bestand.archiv?` · ${TR.bestand.archiv} Archivproben aus der Datenübernahme (Laborprüfung offen)`:''}<br>Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
+    ${(()=>{setTimeout(selBar,0);return ''})()}<div class="foot">Gesamt = ${c.alle} Proben im Probenverlauf 2026${TR.bestand&&TR.bestand.freigegeben?` · ${TR.bestand.freigegeben} freigegebene Analysen in der Datenbank`:''}${TR.bestand&&TR.bestand.archiv?` · ${TR.bestand.archiv} Archivproben aus der Datenübernahme (Laborprüfung offen)`:''}<br>Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
   nav(STATE.tab==='unterwegs'?'home':STATE.tab);
 }
 // ---- Ampel (Bettinas Meldekriterien, 15.12.2026) ----
@@ -325,6 +330,27 @@ async function verlauf(q){
    </tbody></table></div>
    ${R.some(r=>r.archiv)?'<p class="sub"><b>Grau/kursiv = Archivwerte</b> aus der Datenübernahme, noch nicht vom Labor geprüft (Vier-Augen-Freigabe offen). Nur zur Orientierung, nicht für Kundenberichte.</p>':''}<p class="sub">Grundlage: freigegebene Laborwerte im Portal. „&lt;“-Werte bleiben so stehen, leere Felder heißen „nicht gemessen“, nicht 0.</p></div>`;
 }
+// ---- Sammelversand ----
+const SEL=new Set();
+function selToggle(p,on){on?SEL.add(p):SEL.delete(p);selBar()}
+function selBar(){let b=document.getElementById('selBar');if(!b){b=document.createElement('div');b.id='selBar';b.style.cssText='position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:#1E231C;color:#fff;padding:10px 14px;border-radius:14px;z-index:50;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px #0004';document.body.appendChild(b)}
+  if(!SEL.size){b.style.display='none';return}b.style.display='flex';b.innerHTML=`<b>${SEL.size} Bericht${SEL.size>1?'e':''} ausgewählt</b><button class="btn sm" onclick="shareMany()">📲 Alle teilen</button><button class="btn sm ghost" style="color:#fff" onclick="SEL.clear();document.querySelectorAll('.selpdf').forEach(i=>i.checked=false);selBar()">✕</button>`}
+async function shareMany(){toastMsg('PDFs werden erstellt …');const files=[];
+  for(const p of SEL){try{const r=await fetch('/x/api/kwpdf?probe='+encodeURIComponent(p),{credentials:'same-origin'});if(r.ok)files.push(new File([await r.blob()],('SaM-Auswertung_'+p+'.pdf').replace(/[^A-Za-z0-9._-]/g,'_'),{type:'application/pdf'}))}catch(e){}}
+  if(!files.length){toastMsg('Keine PDFs erhalten.');return}
+  try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:files.length+' SaM-Auswertungen'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()});toastMsg(files.length+' PDFs heruntergeladen – jetzt gesammelt anhängen.')}
+// ---- Werte erklärt (für Vertrieb) ----
+function erklaert(){nav('mehr');V().innerHTML=`<div class="hero"><h1>📘 Was bedeuten die Werte?</h1><p>Kurz und ohne Fachchinesisch – für das Gespräch mit dem Kunden.</p></div><div class="wrap">
+ ${[['Ampel','🟢 alles im Rahmen · 🟡 beobachten · 🔴 zeitnah ansprechen · ⚪ nicht bewertbar. Grundlage sind die Meldekriterien von Bettina Frauz. Der Mensch entscheidet.'],
+ ['FOS/TAC','Das wichtigste „Fieberthermometer“ des Fermenters: Verhältnis von Säuren zu Puffer. Niedrig = ruhig/unterfüttert, 0,3–0,5 = beobachten, über 0,5 = Gefahr der Übersäuerung.'],
+ ['pH-Wert','Säuregrad. Normal etwa 7,3–8,0. Darunter droht Übersäuerung, darüber oft viel Ammoniak.'],
+ ['Organische Säuren (Essig-, Propion-, Buttersäure)','Zwischenprodukte. Wenig = Bakterien arbeiten gut. Steigt v. a. Propionsäure, ist der Prozess gestresst.'],
+ ['TAC / Pufferkapazität','„Stoßdämpfer“ gegen Säure. Je höher, desto stabiler.'],
+ ['NH4-N (Ammonium)','Stickstoff aus Gülle/Eiweiß. Zu viel hemmt die Bakterien (vor allem bei hohem pH).'],
+ ['TS / oTS','Trockensubstanz bzw. der organische, vergärbare Anteil. Zeigt, wie „dick“ der Fermenter ist und wie viel Futter noch drin steckt.'],
+ ['Spurenelemente (Fe, Co, Ni, Mo, Se, W, Zn)','„Vitamine“ für die Bakterien. Fehlen sie, läuft der Prozess schlechter – hier liegt oft Beratungs- und Produktpotenzial (SaM-Spurenelemente).'],
+ ['Verlauf','Ein einzelner Wert sagt wenig – entscheidend ist der Trend derselben Probenahmestelle. Dafür gibt es den Knopf 📈 Verlauf.']].map(([t,d])=>`<div class="card"><div class="ttl">${t}</div><div class="sub" style="font-size:14px">${d}</div></div>`).join('')}</div>`}
 // ---- Anfrage ans Labor (Vertrieb darf nicht selbst ändern) ----
 const LAB_TO='analytik@sam-power.de',LAB_CC=['toedter@sam-power.de','Buchlij@sam-power.de','rathje@sam-power.de','Steppat@novagrar.de','Frauz@sam-power.de'];
 function askLab(probe,kunde){sheet(`<h3 style="margin-top:0">✉️ Anfrage ans Labor</h3><p class="sub">Probe ${esc(probe)} · ${esc(kunde)}. Geht als <b>WICHTIG</b> an analytik@ (CC Daniel Tödter, Simone, Manuel, Guntis, Bettina) und erscheint im Laborcockpit. Werte ändert nur das Laborteam (Vier-Augen-Prinzip).</p>
@@ -480,6 +506,7 @@ function fuShow(t,P){document.getElementById('fuL').innerHTML=`<div class="dayh"
 // ---- Mehr ----
 function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
   ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
+  <div class="card click" onclick="go('#/erklaert')"><div class="ttl">📘 Was bedeuten die Werte?</div><div class="sub">FOS/TAC, pH, Säuren & Co. einfach erklärt</div></div>
   <div class="card click" onclick="go('#/geteilt')"><div class="ttl">👥 Mit mir geteilt <span id="shCnt"></span></div><div class="sub">Berichte, die Kolleg:innen für dich freigegeben haben – und was du geteilt hast</div></div>
   <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
   ${ME.fuehrung?`<div class="card click" onclick="go('#/fuehrung')"><div class="ttl">📊 Analytik-Übersicht (Führung)</div><div class="sub">Volumen, Durchlaufzeiten, Auffälligkeiten, Vertriebschancen – zum Klicken und Filtern</div></div><div class="card click" onclick="go('#/abrufe')"><div class="ttl">🧾 Abrufprotokoll</div><div class="sub">Wer hat wann was im Portal angesehen oder heruntergeladen</div></div>`:''}
@@ -496,7 +523,7 @@ async function route(){
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
-   if(h==='#/geteilt')return geteilt();
+   if(h==='#/geteilt')return geteilt();if(h==='#/erklaert')return erklaert();
    if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
    if(h==='#/benachrichtigungen')return notif();if(h==='#/suche')return suche();
