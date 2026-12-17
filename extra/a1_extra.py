@@ -127,6 +127,7 @@ def scope_owner(me):
     um = _um(me['user'])
     if is_labor(me) or is_fuehrung(me): return None
     if me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True): return None
+    if not um.get('owner_id') and um.get('search') is not False and um: return None  # Generalnutzer ohne Betreuer-Zuordnung (z. B. Nottorf, Wiens, Boehmer)
     return um.get('owner_id') or '__keiner__'
 
 def owner_of_customer(k):
