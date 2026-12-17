@@ -375,7 +375,8 @@ class H(BaseHTTPRequestHandler):
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 ov = archiv_uebersicht()
                 c = db(); fr = [dict(r) for r in c.execute('select * from archiv_freigabe order by ts desc limit 500')]; c.close()
-                names = {}
+                try: names = json.loads((ETC / 'kundennamen.json').read_text(encoding='utf-8'))
+                except Exception: names = {}
                 kunden = sorted(({'kunde': k, 'name': names.get(k, ''), 'jahre': v, 'summe': sum(v.values())} for k, v in ov.items()), key=lambda x: -x['summe'])
                 return self.send(200, {'kunden': kunden, 'freigaben': fr, 'ich': me['user']})
             if p == '/x/api/archiv/stichprobe':

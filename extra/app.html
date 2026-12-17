@@ -421,7 +421,7 @@ async function erDel(id){try{await post('/x/api/erreich/ausnahme/loeschen',{id})
 
 // ---- Archiv-Freigabe (nur Labor, Vier-Augen) ----
 async function arLoad(){const b=document.getElementById('arBox');if(!b)return;let d;try{d=await j('/x/api/archiv/uebersicht')}catch(e){b.innerHTML='<div class="empty">Archiv nicht erreichbar.</div>';return}window._AR=d;
- const nm={};(TR&&TR.proben||[]).forEach(s=>{if(s.kunde&&(s.kunde_name||s.kunde_text))nm[s.kunde]=s.kunde_name||s.kunde_text});
+ const nm={};(d.kunden||[]).forEach(k=>{if(k.name)nm[k.kunde]=k.name});(TR&&TR.proben||[]).forEach(s=>{if(s.kunde&&(s.kunde_name||s.kunde_text))nm[s.kunde]=s.kunde_name||s.kunde_text});
  const st=(k,y)=>{const f=d.freigaben.filter(x=>x.status!=='verworfen'&&((x.scope_typ==='kunde'&&x.scope===k)||(x.scope_typ==='kunde_jahr'&&x.scope===k+'|'+y)));return f.find(x=>x.status==='freigegeben')?'frei':f.length?'vorg':''};
  const offen=d.freigaben.filter(x=>x.status==='vorgeschlagen');
  const tot=d.kunden.reduce((a,k)=>a+k.summe,0),frei=d.kunden.reduce((a,k)=>a+Object.entries(k.jahre).filter(([y])=>st(k.kunde,y)==='frei').reduce((x,[,n])=>x+n,0),0);
