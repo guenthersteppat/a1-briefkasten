@@ -57,6 +57,7 @@ select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:12
 .btn{border:0;border-radius:10px;padding:8px 11px;font-size:14px;font-weight:700;background:var(--lime);color:var(--ink)}
 .btn.dark{background:var(--ink);color:#fff}.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink2)}
 .btn.sm{padding:5px 8px;font-size:12px;border-radius:8px}
+.card.cc{padding:10px 12px;margin-bottom:8px;cursor:pointer}@media(max-width:600px){.card.cc .btn.sm{padding:6px 9px}}
 .call{background:var(--red);color:#fff}
 .empty{text-align:center;color:var(--mut);padding:40px 10px}
 .ampel{display:flex;gap:12px;align-items:center;padding:14px;border-radius:var(--r);color:#fff;margin-bottom:12px}
@@ -148,18 +149,40 @@ function curSort(){return STATE.sort||({unterwegs:'eingang',neu:'ergebnis',nachf
 function dayHead(d){if(!d)return 'ohne Datum';const t=new Date();t.setHours(0,0,0,0);const x=new Date(d+'T00:00');const diff=Math.round((t-x)/864e5);
   const w=x.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'2-digit'});return diff===0?'Heute · '+w:diff===1?'Gestern · '+w:w}
 function card(s){
-  const tags=[s.manuell&&s.manuell.length?'<span class="tag warn" title="manuell erfasst, Vier-Augen-freigegeben">✍️ manuell</span>':'',s.nachfassen?'<span class="tag bad">nachfassen</span>':'',s.stufe>=4?'<span class="tag ok">Ergebnis</span>':'',`<span class="tag">${esc(s.labor)}</span>`].join('');
+  const kn=esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'');
   const open=s.portal?`onclick="go('#/analyse/${encodeURIComponent(s.portal.id)}/${encodeURIComponent(s.portal.sample)}/${encodeURIComponent(s.portal.lab)}')"`:'';
+  if(s.kw){
+   const a=kwAmpel(s)||'grau';const col={rot:'#d64545',gelb:'#e0b020',gruen:'#7DB32A',grau:'#aaa'}[a];const lbl={rot:'Auffällig',gelb:'Beobachten',gruen:'Im Rahmen',grau:'Keine Ampel'}[a];
+   const K=[['pH-Wert','pH'],['Essigsäure','Essig'],['Propionsäure','Propion'],['Trockenrückstand (105°C)','TS']].filter(([k])=>s.kw[k]).slice(0,3);
+   return `<div class="card cc" style="border-left:5px solid ${col}" onclick="ccToggle(this,event)">
+    <div class="row" style="align-items:center"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${kname(s)}</div>
+    <div class="sub" style="font-size:12px">${esc(s.behaelter||'')} · ${fmt(s.berichtsdatum)} · ${esc(s.werte_labor||s.labor||'')}${s.manuell&&s.manuell.length?' · ✍️':''}</div></div>
+    <span class="tag" style="background:${col}22;color:#222;white-space:nowrap">${lbl}</span></div>
+    <div class="sub" style="margin-top:4px;font-size:12px">${K.map(([k,n])=>`${n} <b>${esc(s.kw[k][0])}</b>`).join(' · ')}</div>
+    <div class="ccx" style="display:none">${plain(s)}<div class="sub" style="margin-top:6px">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div>
+    <div style="display:flex;gap:6px;margin-top:8px;align-items:center" onclick="event.stopPropagation()">
+     <label class="btn sm ghost" title="für Sammelversand auswählen"><input type="checkbox" class="selpdf" data-p="${esc(s.probe)}" ${SEL.has(s.probe)?'checked':''} onchange="selToggle('${esc(s.probe)}',this.checked)"></label>
+     <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener">📄 PDF</a>
+     <button class="btn sm" onclick="sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button>
+     <button class="btn sm ghost" onclick="go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈</button>
+     <button class="btn sm ghost" style="margin-left:auto" onclick="moreSheet('${esc(s.probe)}','${kn}')">⋯</button></div>
+   </div>`}
+  const tags=[s.nachfassen?'<span class="tag bad">nachfassen</span>':'',`<span class="tag">${esc(s.labor)}</span>`].join('');
   return `<div class="card ${s.portal?'click':''}" ${open}>
-   <div class="row"><div style="flex:1;min-width:0"><div class="ttl">${kname(s)} <span class="sub">· ${esc(s.behaelter||'')}</span></div>
-   <div class="sub">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
-   ${s[SK[curSort()][0]]?`<div style="margin:6px 0 2px"><span class="tag ok">${SK[curSort()][1]} ${fmt(s[SK[curSort()][0]])}</span>${s.berichtsdatum&&curSort()!=='ergebnis'?` <span class="tag">Ergebnis ${fmt(s.berichtsdatum)}</span>`:''}</div>`:''}
-   ${trackBar(s)}<div class="msg">${s.kw?('Ergebnis von '+esc(s.werte_labor||'K&W/NESLab')+' ist da ('+(s.bericht?'Prüfbericht '+esc(s.bericht)+' ':'Ergebnisübersicht ')+'vom '+fmt(s.berichtsdatum)+').'):statusText(s)}</div>
-   ${s.kw?plain(s):''}
-   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><label class="btn sm ghost" onclick="event.stopPropagation()"><input type="checkbox" class="selpdf" data-p="${esc(s.probe)}" ${SEL.has(s.probe)?'checked':''} onchange="selToggle('${esc(s.probe)}',this.checked)"> auswählen</label> <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button> <button class="btn sm ghost" onclick="event.stopPropagation();go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈 Verlauf</button> <button class="btn sm ghost" onclick="event.stopPropagation();askLab('${esc(s.probe)}','${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}')">✉️ Anfrage ans Labor</button> <button class="btn sm ghost" onclick="event.stopPropagation();shareSheet('${esc(s.probe)}',{t:'kw',probe:'${esc(s.probe)}',kunde:'${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}'})">👥 Freigeben</button></div>`:''}
-   ${s.nachfassen?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a><span class="sub" style="align-self:center">Auftrag ${esc(s.auftrag||'')}</span></div>`:''}
+   <div class="row"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px">${kname(s)} <span class="sub">· ${esc(s.behaelter||'')}</span></div>
+   <div class="sub" style="font-size:12px">Probe ${esc(s.probe)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
+   ${trackBar(s)}<div class="msg" style="font-size:13px">${statusText(s)}</div>
+   ${s.nachfassen?`<div style="margin-top:8px"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a></div>`:''}
   </div>`;
 }
+function ccToggle(el,ev){if(ev.target.closest('a,button,label,input'))return;const x=el.querySelector('.ccx');if(x)x.style.display=x.style.display==='none'?'':'none'}
+function moreSheet(p,kn){sheet(`<h3 style="margin-top:0">Probe ${esc(p)}</h3><div style="display:grid;gap:8px">
+ <button class="btn" onclick="closeSheet();go('#/verlauf/t/${encodeURIComponent(p)}')">📈 Verlauf ansehen</button>
+ <button class="btn ghost" onclick="closeSheet();askLab('${esc(p)}','${kn}')">✉️ Anfrage ans Labor</button>
+ <button class="btn ghost" onclick="closeSheet();shareSheet('${esc(p)}',{t:'kw',probe:'${esc(p)}',kunde:'${kn}'})">👥 An Kollegen freigeben</button>
+ ${canErkl()?`<button class="btn ghost" onclick="closeSheet();go('#/erklaert')">📘 Was bedeuten die Werte?</button>`:''}
+ <button class="btn ghost" onclick="closeSheet()">Schließen</button></div>`)}
+
 function filtered(){
   let p=TR.proben.slice();
   if(STATE.q){const q=STATE.q.toLowerCase();p=p.filter(s=>[s.kunde,s.kunde_name,s.behaelter,s.probe,s.auftrag,s.betreuer].join(' ').toLowerCase().includes(q))}
