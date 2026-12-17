@@ -352,8 +352,8 @@ function erklaert(){nav('mehr');V().innerHTML=`<div class="hero"><h1>📘 Was be
  ['Spurenelemente (Fe, Co, Ni, Mo, Se, W, Zn)','„Vitamine“ für die Bakterien. Fehlen sie, läuft der Prozess schlechter – hier liegt oft Beratungs- und Produktpotenzial (SaM-Spurenelemente).'],
  ['Verlauf','Ein einzelner Wert sagt wenig – entscheidend ist der Trend derselben Probenahmestelle. Dafür gibt es den Knopf 📈 Verlauf.']].map(([t,d])=>`<div class="card"><div class="ttl">${t}</div><div class="sub" style="font-size:14px">${d}</div></div>`).join('')}</div>`}
 // ---- Anfrage ans Labor (Vertrieb darf nicht selbst ändern) ----
-const LAB_TO='analytik@sam-power.de',LAB_CC=['toedter@sam-power.de','Buchlij@sam-power.de','rathje@sam-power.de','Steppat@novagrar.de','Frauz@sam-power.de'];
-function askLab(probe,kunde){sheet(`<h3 style="margin-top:0">✉️ Anfrage ans Labor</h3><p class="sub">Probe ${esc(probe)} · ${esc(kunde)}. Geht als <b>WICHTIG</b> an analytik@ (CC Daniel Tödter, Simone, Manuel, Guntis, Bettina) und erscheint im Laborcockpit. Werte ändert nur das Laborteam (Vier-Augen-Prinzip).</p>
+const LAB_TO='analytik@sam-power.de',LAB_CC=['toedter@sam-power.de','Buchlij@sam-power.de','rathje@sam-power.de','Steppat@novagrar.de'];
+function askLab(probe,kunde){sheet(`<h3 style="margin-top:0">✉️ Anfrage ans Labor</h3><p class="sub">Probe ${esc(probe)} · ${esc(kunde)}. Geht als <b>WICHTIG</b> an analytik@ (CC Daniel Tödter, Simone, Manuel, Guntis) und erscheint im Laborcockpit. Werte ändert nur das Laborteam (Vier-Augen-Prinzip).</p>
   <div class="fld"><label>Worum geht es?</label><select id="aqT"><option>Wert prüfen / anpassen</option><option>Nachanalyse / fehlender Parameter</option><option>Kunde / Behälter falsch zugeordnet</option><option>Bericht fehlt / Status unklar</option><option>Sonstiges</option></select></div>
   <div class="fld"><label>Nachricht</label><textarea id="aqX" rows="4" placeholder="z. B. FOS/TAC wirkt zu hoch, Kunde meldet stabilen Betrieb – bitte prüfen."></textarea></div>
   <button class="btn" id="aqB">Anfrage senden</button>`);
