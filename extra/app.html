@@ -115,8 +115,9 @@ tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
 <div class="toast" id="toast"></div>
 <script>
 const PHONE='+49 1575 9595 687'; // Guntis
-const ST=['angemeldet','im Labor','in Analyse','Ergebnis da','im Portal'];
-const ICO=['📝','🧪','🔬','📊','✅'];
+const ST=['angemeldet','im Labor','Ergebnis gemeldet','Werte im Portal'];
+const ICO=['📝','🧪','📊','✅'];
+const STEP=s=>s.stufe<=1?0:s.stufe<=3?1:s.stufe===4?2:3;
 let ME=null, TR=null, OWNERS=[], STATE={owner:'',sort:'',q:'',tab:'unterwegs'}, CRIT=null;
 const $=s=>document.querySelector(s), V=()=>$('#view');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -127,14 +128,14 @@ async function post(u,b){return j(u,{method:'POST',headers:{'Content-Type':'appl
 function go(h){location.hash=h}
 function closeSheet(){$('#sheet').classList.remove('on')}
 function sheet(html){$('#sheetIn').innerHTML=html;$('#sheet').classList.add('on')}
-function trackBar(s){let h='<div class="track">';for(let i=0;i<5;i++){const done=i<s.stufe-1,cur=i===s.stufe-1;h+=`<div class="st ${done||cur?'done':''} ${cur&&s.stufe<5?'cur':''}"><i>${done||cur?ICO[i]:''}</i></div>`}return h+'</div><div class="labels">'+ST.map(x=>'<span>'+x+'</span>').join('')+'</div>'}
+function trackBar(s){let h='<div class="track">';const k=STEP(s);for(let i=0;i<4;i++){const done=i<k,cur=i===k;h+=`<div class="st ${done||cur?'done':''} ${cur&&k<3?'cur':''}"><i>${done||cur?ICO[i]:''}</i></div>`}return h+'</div><div class="labels">'+ST.map(x=>'<span>'+x+'</span>').join('')+'</div>'}
 function statusText(s){
   if(s.stufe>=5)return `Ergebnis liegt seit ${fmt(s.berichtsdatum)} vor – fertig zum Ansehen.`;
   if(s.stufe===4)return s.quelle==='Analytik-Postfach'?`Ergebnis kam per Mail ins Analytik-Postfach (${fmt(s.berichtsdatum)}).`:`Labor hat freigegeben (${esc(s.bericht||'')}). Kommt gleich ins Portal.`;
   const wd=s.werktage??0;
   if(s.nachfassen)return `⚠️ Seit ${wd} Werktagen beim Labor ohne Ergebnis – Nachfassen lohnt sich.`;
   if(s.stufe===1)return `Angemeldet – Probe ist auf dem Weg ins Labor · seit ${wd} Werktag${wd===1?'':'en'}`;
-  return (s.stufe===3?'Wird gerade analysiert':'Ist beim Labor eingegangen')+` · ${wd} Werktag${wd===1?'':'e'} unterwegs`+(s.soll?` · erwartet bis ${fmt(s.soll)}`:'');
+  return `Im Labor (Analyse läuft) · ${wd} Werktag${wd===1?'':'e'} seit Eingang`+(s.soll?` · erwartet bis ${fmt(s.soll)}`:'');
 }
 function kname(s){const n=s.kunde_name||s.kunde_text;if(n)return esc(n);if(s.kunde)return 'Kunde '+esc(s.kunde)+' <span class="tag warn">Name fehlt</span>';return '<span class="tag warn">Kunde noch nicht zugeordnet</span>'}
 const SK={ergebnis:['berichtsdatum','Ergebnis'],eingang:['eingang','Labor-Eingang'],probenahme:['probenahme','Probenahme']};
@@ -187,7 +188,7 @@ async function home(tab){
     <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
     ${grouped(p.slice(0,120))||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}
     ${p.length>120?`<div class="foot">${p.length-120} weitere – nutze die Suche oben.</div>`:''}
-    <div class="foot">Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
+    <div class="foot">Gesamt = ${c.alle} Proben im Probenverlauf 2026${TR.bestand&&TR.bestand.freigegeben?` · ${TR.bestand.freigegeben} freigegebene Analysen in der Datenbank`:''}${TR.bestand&&TR.bestand.archiv?` · ${TR.bestand.archiv} Archivproben aus der Datenübernahme (Laborprüfung offen)`:''}<br>Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
   nav(STATE.tab==='unterwegs'?'home':STATE.tab);
 }
 // ---- Ampel (Bettinas Meldekriterien, 15.12.2026) ----
@@ -318,10 +319,10 @@ async function verlauf(q){
   V().innerHTML=`<div class="wrap"><button class="btn ghost sm" onclick="history.back()">← zurück</button>
    <div class="ttl" style="font-size:20px;margin:12px 0 4px">📈 Verlauf derselben Probenahmestelle</div>
    <div class="sub" style="margin-bottom:10px">${R.length} Proben · neueste links (fett = aktuelle Probe) · Labore: ${labs.map(esc).join(', ')}${labs.length>1?' – Werte verschiedener Labore stehen nebeneinander, werden aber nicht umgerechnet. Bitte Labor je Spalte beachten.':''}</div>
-   <div class="card" style="overflow:auto"><table><thead><tr><th>Parameter</th><th>Trend</th>${R.map((r,i)=>`<th style="white-space:nowrap${i===0?';background:#eef6e2':''}">${fmt(r.datum)}<br><span class="sub">${esc(r.labor)}</span></th>`).join('')}</tr></thead><tbody>
-   ${rows.map(x=>`<tr><td><b>${esc(x.n)}</b><div class="sub">${esc((x.c.find(Boolean)||{}).u||'')}</div></td><td>${spark(x.c.map(c=>c&&c.v))}</td>${x.c.map((c,i)=>`<td class="v" style="${i===0?'font-weight:700;background:#f6faf0':''}">${c?esc(c.v):'–'}</td>`).join('')}</tr>`).join('')}
+   <div class="card" style="overflow:auto"><table><thead><tr><th>Parameter</th><th>Trend</th>${R.map((r,i)=>`<th style="white-space:nowrap${i===0?';background:#eef6e2':''}${r.archiv?';color:#8a8a8a':''}">${fmt(r.datum)}<br><span class="sub">${esc(r.labor)}</span></th>`).join('')}</tr></thead><tbody>
+   ${rows.map(x=>`<tr><td><b>${esc(x.n)}</b><div class="sub">${esc((x.c.find(Boolean)||{}).u||'')}</div></td><td>${spark(x.c.map(c=>c&&c.v))}</td>${x.c.map((c,i)=>`<td class="v" style="${i===0?'font-weight:700;background:#f6faf0':''}${R[i].archiv?';color:#8a8a8a;font-style:italic':''}">${c?esc(c.v):'–'}</td>`).join('')}</tr>`).join('')}
    </tbody></table></div>
-   <p class="sub">Grundlage: freigegebene Laborwerte im Portal. „&lt;“-Werte bleiben so stehen, leere Felder heißen „nicht gemessen“, nicht 0.</p></div>`;
+   ${R.some(r=>r.archiv)?'<p class="sub"><b>Grau/kursiv = Archivwerte</b> aus der Datenübernahme, noch nicht vom Labor geprüft (Vier-Augen-Freigabe offen). Nur zur Orientierung, nicht für Kundenberichte.</p>':''}<p class="sub">Grundlage: freigegebene Laborwerte im Portal. „&lt;“-Werte bleiben so stehen, leere Felder heißen „nicht gemessen“, nicht 0.</p></div>`;
 }
 // ---- Laborbereich ----
 async function labor(){

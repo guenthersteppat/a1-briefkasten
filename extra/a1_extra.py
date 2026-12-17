@@ -2,7 +2,7 @@
 Runs behind Caddy forward_auth (Authelia). Trusts only Remote-User / Remote-Groups set by Caddy.
 Writable state: /var/lib/a1-extra/extra.sqlite. Read-only: approved.sqlite, /etc/a1-extra/*.
 """
-import json, os, re, socket, socketserver, sqlite3, sys, datetime, html
+import json, os, re, socket, socketserver, sqlite3, sys, datetime, html, time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -105,9 +105,21 @@ def build_tracking(owner_filter):
         out.append({**s, 'kunde_name': lab.get(k) or s.get('kunde_text'), 'betreuer_id': o[0], 'betreuer': o[1], 'stufe': stage,
                     'werktage': wd, 'nachfassen': bool(wd is not None and wd > 6),
                     'portal': {'id': e[0], 'sample': e[1], 'lab': e[2]} if e else None})
-    return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out}
+    bestand = {}
+    try:
+        c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True)
+        bestand['freigegeben'] = c.execute('select count(*) from pilot_eligible_sample').fetchone()[0]; c.close()
+    except Exception: pass
+    try:
+        import glob
+        sn = sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime)
+        if sn:
+            c = sqlite3.connect('file:' + sn[-1] + '?mode=ro', uri=True)
+            bestand['archiv'] = c.execute('select count(*) from sample').fetchone()[0]; c.close()
+    except Exception: pass
+    return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out, 'bestand': bestand}
 
-def kw_mem(item):
+def kw_mem(item, any_lab=False):
     sys.path.insert(0, '/opt/a1-extra'); import a1_v5pdf
     m = sqlite3.connect(':memory:'); m.row_factory = sqlite3.Row
     m.execute('create table pilot_eligible_sample(source_id,sample_id,laboratory,external_sample_id,sampled_at,report_date,sampling_point_id,label,customer_key,sample_label,point_label,matrix,kind,source_report_no)')
@@ -128,7 +140,7 @@ def kw_mem(item):
     for x in tracking_data().get('proben', []):
         if x.get('kw') and str(x.get('kunde')) == str(item.get('kunde')) and nb(x.get('behaelter')) == key:
             m.execute('update pilot_eligible_sample set sampling_point_id=? where sample_id=?', ('HIST-' + key, x['probe']))
-    if lbm == 'ALS' and key:
+    if (lbm == 'ALS' or any_lab) and key:
         c2 = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c2.row_factory = sqlite3.Row
         try:
             for r in c2.execute("select * from pilot_eligible_sample where customer_key=? and laboratory='ALS'", (str(item.get('kunde')),)).fetchall():
@@ -151,6 +163,46 @@ def kw_mem(item):
             m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + sid, sid, h.get('labor') or '?', h.get('probe') or '–', h.get('datum'), h.get('datum'), 'HIST-' + key, '', h.get('kunde'), h.get('stelle'), h.get('stelle'), 'Gärprobe', 'F', h.get('bericht') or ''))
         m.execute('insert into result values(?,?,?,?,?,?,?,?)', (h['param'], h['wert'], h.get('einheit') or '', h.get('bezug') or '', '', sid, 'D' + sid, 'released'))
     return m, lbm, a1_v5pdf
+
+
+def nbk(x):
+    x = re.sub(r'f\d{5}', '', str(x or '').lower()); x = re.sub(r'\(.*?\)', '', x)
+    x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('nachgaerer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
+    x = re.sub(r'^s?\d{5}', '', x.strip()); return re.sub(r'[^a-z0-9]', '', x)
+
+_ARCH = {'t': 0, 'idx': None}
+def archive_rows(kunde, stelle, have):
+    """Archiv-Snapshot (nicht freigegeben) – nur interne Verlaufsansicht, nie im Kunden-PDF."""
+    import glob
+    try:
+        snaps = sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime)
+        if not snaps: return []
+        if _ARCH['idx'] is None or time.time() - _ARCH['t'] > 3600:
+            s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro', uri=True); s.row_factory = sqlite3.Row
+            rcols = [r[1] for r in s.execute('pragma table_info(result)')]
+            idx = {}
+            for r in s.execute("select sm.sample_id sid, sm.source_document_id doc, d.customer_key ck, d.sample_label sl, sm.external_sample_id ex, coalesce(sm.sampled_at,d.sampled_at,d.report_date) dt, d.family fam from sample sm join document d on d.source_id=sm.source_document_id"):
+                idx.setdefault((str(r['ck']), nbk(r['sl'])), []).append(dict(r))
+            _ARCH.update(t=time.time(), idx=idx, snap=snaps[-1], rcols=rcols)
+        rows = _ARCH['idx'].get((str(kunde), nbk(stelle)), [])
+        rows = [r for r in rows if r['ex'] not in have]
+        rows.sort(key=lambda r: r['dt'] or '', reverse=True)
+        if not rows: return []
+        s = sqlite3.connect('file:' + _ARCH['snap'] + '?mode=ro', uri=True); s.row_factory = sqlite3.Row
+        rc = _ARCH['rcols']; out = []
+        try:
+            for r in rows[:15]:
+                if 'sample_id' in rc and 'source_document_id' in rc:
+                    q = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=? and source_document_id=?', (r['sid'], r['doc']))
+                elif 'sample_id' in rc:
+                    q = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=?', (r['sid'],))
+                else: continue
+                w = [{'p': x['parameter_raw'], 'v': x['raw'], 'u': x['unit_raw'] or ''} for x in q]
+                if w: out.append({'datum': r['dt'], 'labor': (r['fam'] or 'Archiv') + ' · Archiv (ungeprüft)', 'probe': r['ex'], 'archiv': True, 'werte': w})
+        finally: s.close()
+        return out
+    except Exception as e:
+        return []
 
 APP_HTML = ETC / 'app.html'
 CLASSIC_HTML = ETC / 'classic.html'
@@ -250,21 +302,28 @@ class H(BaseHTTPRequestHandler):
                 if g('probe'):
                     item = next((x for x in tracking_data().get('proben', []) if x.get('kw') and x.get('probe') == g('probe')), None)
                     if not item: return self.send(404, {'error': 'nicht gefunden'})
-                    m, lbm, _ = kw_mem(item)
+                    m, lbm, _ = kw_mem(item, any_lab=True)
                     doc = dict(m.execute('select * from pilot_eligible_sample where sample_id=?', (item['probe'],)).fetchone())
                     a1_v5pdf.HIST_ANY_LAB = True
                     try: rows = a1_v5pdf.history(m, doc, lbm, 12)
                     finally: a1_v5pdf.HIST_ANY_LAB = False
                     out = [pack(m, doc, lbm)] + [pack(m, dict(r), lbm) for r in rows]
+                    out += archive_rows(item.get('kunde'), item.get('behaelter'), {o['probe'] for o in out})
                 else:
                     lab = g('lab') or 'ALS'
                     c = sqlite3.connect('file:' + APPROVED + '?mode=ro', uri=True); c.row_factory = sqlite3.Row
                     try:
                         row = c.execute('select * from pilot_eligible_sample where source_id=? and sample_id=? and laboratory=?', (g('id'), g('sample'), lab)).fetchone()
                         if not row: return self.send(404, {'error': 'nicht gefunden'})
-                        rows = a1_v5pdf.history(c, dict(row), lab, 12)
+                        a1_v5pdf.HIST_ANY_LAB = True
+                        try: rows = a1_v5pdf.history(c, dict(row), lab, 12)
+                        finally: a1_v5pdf.HIST_ANY_LAB = False
                         out = [pack(c, dict(row), lab)] + [pack(c, dict(r), lab) for r in rows]
+                        out += archive_rows(row['customer_key'], row['point_label'] or row['sample_label'], {o['probe'] for o in out})
                     finally: c.close()
+                if out:
+                    cur = out[0]; rest = [o for o in out[1:] if (o.get('datum') or '') <= (cur.get('datum') or '9999')]
+                    rest.sort(key=lambda o: o.get('datum') or '', reverse=True); out = [cur] + rest[:20]
                 return self.send(200, {'reihen': out})
             if p == '/x/api/prev':
                 lab = g('lab') or 'ALS'
