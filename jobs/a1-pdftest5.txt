@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+for P in 202694205 26-019502-03; do
+curl -s -o /tmp/k$P.pdf -w "$P HTTP %{http_code} %{size_download}\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/kwpdf?probe=$P"
+python3 -c "import sys;d=open('/tmp/k$P.pdf','rb').read();print('pages',d.count(b'/Type /Page')-d.count(b'/Type /Pages'))"
+done
+journalctl -u a1-extra -n 4 --no-pager | tail -2
+echo PDFB64-BEGIN; base64 -w0 /tmp/k202694205.pdf; echo; echo PDFB64-END; rm -f /tmp/k*.pdf

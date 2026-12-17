@@ -133,6 +133,40 @@ def history(db, doc, lab, n=9):
     return rows
 
 
+SUB_RX = re.compile(r'silage|gps|ccm|futter|mais|gras|mist|gülle|guelle|gärrest|gaerrest|feststoff|substrat|getreide|rübe|ruebe|stroh|heu|körner|schrot', re.I)
+SUB_GROUPS = [
+    ('Nährstoffe (Weender-Analyse)', ('trocken', 'organische tr', 'rohasche', 'asche', 'rohprotein', 'rohfaser', 'rohfett', 'nfe', 'stickstofffreie', 'stärke', 'staerke', 'zucker', 'ndf', 'adf', 'adl', 'elos', 'glühverlust')),
+    ('Gärqualität', ('milchsäure', 'essigsäure', 'propionsäure', 'buttersäure', 'valeriansäure', 'capronsäure', 'ethanol', 'propandiol', 'propanol', ' ph ', 'ph-wert', 'ammoniak', 'nh3', 'laktat', 'acetat', 'proteinlösl', 'dlg')),
+    ('Energie / Gasertrag', ('energie', 'nel', 'me ', 'gasertrag', 'biogas', 'methan', 'hohenheim', 'gb21', 'kohlenstoff')),
+    ('Nährstoffe Düngung (Gärrest/Wirtschaftsdünger)', ('stickstoff', 'ammonium', 'phosphor', 'kalium', 'magnesium', 'calcium', 'schwefel', 'natrium', 'p2o5', 'k2o')),
+]
+FREMDLABOR = {'ALS': 'ALS Laboratory Group (vorm. Wessling)', 'LKS': 'LKS mbH Lichtenwalde (Futtermittel- und Bodenlabor)', 'K&W': 'K&W Natural Energy Services (NESLab)',
+              'K&W/NESLab': 'K&W Natural Energy Services (NESLab)', 'A1': 'A1-Analytik GmbH', 'AGROLAB': 'AGROLAB', 'LUFA Nord-West': 'LUFA Nord-West'}
+
+
+def berichtsart(doc, cur):
+    m = str(doc.get('matrix') or doc.get('kind') or '')
+    if re.search(r'gärprobe|gaerprobe|fermenter|nachgärer|digestor', m, re.I): return 'gaer'
+    if SUB_RX.search(m): return 'sub'
+    names = ' '.join(norm(r['parameter_raw']) for r in cur)
+    if not re.search(r'fos|pufferkap|tac', names) and re.search(r'rohprotein|rohfaser|milchsäure|stärke', names): return 'sub'
+    return 'gaer'
+
+
+def sub_group(name):
+    n = ' ' + str(name).lower() + ' '
+    for i, (_, keys) in enumerate(SUB_GROUPS):
+        if any(k in n for k in keys): return i
+    return len(SUB_GROUPS)
+
+
+def fremd_text(doc, lab):
+    t = 'Analysiert durch Fremdlabor ' + lab_label(lab) + ' = ' + FREMDLABOR.get(lab, lab)
+    if doc.get('source_report_no'): t += ' · Prüfbericht ' + str(doc['source_report_no'])
+    if doc.get('external_sample_id'): t += ' · Labor-Probennr. ' + str(doc['external_sample_id'])
+    return t
+
+
 def render(db, source_id, sample_id, lab):
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib import colors
@@ -160,7 +194,7 @@ def render(db, source_id, sample_id, lab):
     c.setAuthor('SaM-Power GmbH')
     used0 = {norm(a) for _, _, al in COLS for a in al} | {norm(a) for p_ in SPUREN for a in p_}
     has2 = any(pick(cur, p_) for p_ in SPUREN) or any(norm(r['parameter_raw']) not in used0 for r in cur)
-    pages = 2
+    pages = 1 if berichtsart(doc, cur) == 'sub' else 2
     cust = doc.get('label') or doc.get('customer_key') or ''
     probe = doc.get('sample_label') or doc.get('point_label') or doc.get('external_sample_id') or ''
 
@@ -193,8 +227,8 @@ def render(db, source_id, sample_id, lab):
                  ('Prüfgegenstand:', doc.get('matrix') or doc.get('kind') or 'Gärprobe'), ('Probenahmedatum:', date_de(doc.get('sampled_at'))),
                  ('Berichtsdatum:', date_de(doc.get('report_date'))), ('Labor:', lab)]
         for i, (k, v) in enumerate(pairs):
-            x = L + (i % 2) * 190; yy = y - (i // 2) * 12
-            c.setFont(FB, 8.5); c.drawString(x, yy, k); c.setFont(F, 8.5); c.drawString(x + 82, yy, str(v or '')[:28])
+            x = L + (i % 2) * 205; yy = y - (i // 2) * 12
+            c.setFont(FB, 8.5); c.drawString(x, yy, k); c.setFont(F, 8.5); c.drawString(x + 92, yy, str(v or '')[:26])
         c.setStrokeColor(col(GREEN)); c.setLineWidth(1.5); c.line(L, H - 160, Rr, H - 160)
 
     def footer(pno):
@@ -204,6 +238,8 @@ def render(db, source_id, sample_id, lab):
         c.drawRightString(Rr, 24, f'Seite {pno} / {pages}')
         c.setFillColor(col(INK))
 
+    if berichtsart(doc, cur) == 'sub':
+        return _render_sub(c, buf, doc, cur, hrows, lab, header, footer, F, FB, col, W, H, L, Rr)
     # ---------- Seite 1: Verlaufstabelle ----------
     header(1)
     top = H - 178
@@ -282,6 +318,7 @@ def render(db, source_id, sample_id, lab):
         yy -= 14; c.setFont(FB, 7.8); c.drawString(L, yy, 'Verwendete Methoden (laut Quelle)'); c.setFont(F, 7.2)
         for t in simpleSplit('; '.join(meth), F, 7.2, Rr - L)[:3]:
             yy -= 10; c.drawString(L, yy, t)
+    yy -= 14; c.setFont(F, 7.2); c.setFillColor(col(MUTED)); c.drawString(L, max(yy, 42), fremd_text(doc, lab)[:190]); c.setFillColor(col(INK))
     footer(1); c.showPage()
 
     # ---------- Seite 2: Verlauf (Diagramm) | Spurenelemente | weitere Werte ----------
@@ -379,4 +416,68 @@ def render(db, source_id, sample_id, lab):
         c.drawString(x0 + 182, y + 3.5, str(r['unit_raw'] or '')[:9]); c.drawString(x0 + 225, y + 3.5, str(r['method'] or '')[:22])
         c.setStrokeColor(col(RULE)); c.line(x0, y, x0 + w, y)
     footer(2); c.showPage(); c.save()
+    return buf.getvalue()
+
+
+def _render_sub(c, buf, doc, cur, hrows, lab, header, footer, F, FB, col, W, H, L, Rr):
+    """Substrat-/Silage-/Gärrest-Layout: Werte gruppiert wie im Futterattest, keine Fermenter-Ampel."""
+    from reportlab.lib import colors
+    from reportlab.lib.utils import simpleSplit
+    header(1)
+    prev = [(h, r) for h, r in hrows if r][:3]
+    top = H - 178
+    c.setFillColor(col(INK)); c.setFont(FB, 11)
+    c.drawString(L, top - 4, 'Analytischer Befund – ' + str(doc.get('matrix') or 'Substrat'))
+    c.setFont(F, 7.6); c.setFillColor(col(MUTED))
+    c.drawString(L, top - 15, 'Werte wie vom Labor geliefert (Einheit/Bezug laut Labor, nicht umgerechnet). Keine Fermenter-Ampel – Substrat-/Futtermittelprobe.')
+    c.setFillColor(col(INK))
+    def base(n): return re.sub(r'\s*\(TS\)\s*$', '', str(n)).strip()
+    ts_of = {base(r['parameter_raw']): r for r in cur if re.search(r'\(TS\)\s*$', str(r['parameter_raw']))}
+    main = [r for r in cur if not re.search(r'\(TS\)\s*$', str(r['parameter_raw']))]
+    main += [r for b, r in ts_of.items() if not any(base(m_['parameter_raw']) == b for m_ in main)]
+    hasts = bool(ts_of)
+    cw = [200, 62, 62] + ([62] if hasts else []) + [62] * len(prev)
+    xs = [L]
+    for w_ in cw: xs.append(xs[-1] + w_)
+    xr = min(Rr, xs[-1] + 120)
+    y = top - 32
+    c.setFillColor(col(GREEN)); c.rect(L, y - 4, xr - L, 16, stroke=0, fill=1); c.setFillColor(colors.white); c.setFont(FB, 8.2)
+    c.drawString(L + 4, y + 1, 'Parameter'); c.drawCentredString(xs[1] + 31, y + 1, 'Einheit')
+    c.drawCentredString(xs[2] + 31, y + 1, 'aktuell'); k0 = 3
+    if hasts: c.drawCentredString(xs[3] + 31, y + 1, 'aktuell (TS)'); k0 = 4
+    for j, (h, _) in enumerate(prev):
+        c.drawCentredString(xs[k0 + j] + 31, y + 1, date_de(h.get('sampled_at') or h.get('report_date')))
+    c.drawString(xs[k0 + len(prev)] + 6, y + 1, 'Bezug / Methode')
+    c.setFillColor(col(INK))
+    rows = sorted(main, key=lambda r: sub_group(r['parameter_raw']))
+    names = [n for n, _ in SUB_GROUPS] + ['Weitere Werte']
+    y -= 6; g_last = None; rh = 11
+    for r in rows:
+        if y < 78: break
+        g = sub_group(r['parameter_raw'])
+        if g != g_last:
+            y -= 13; c.setFillColor(col('#EEF4E6')); c.rect(L, y - 3, xr - L, 12.5, stroke=0, fill=1)
+            c.setFillColor(col(DARK)); c.setFont(FB, 8.2); c.drawString(L + 4, y + 0.5, names[g]); c.setFillColor(col(INK)); g_last = g
+        y -= rh
+        isTS = re.search(r'\(TS\)\s*$', str(r['parameter_raw'])) and base(r['parameter_raw']) not in [base(m_['parameter_raw']) for m_ in main if m_ is not r]
+        c.setFont(F, 7.8); c.drawString(L + 4, y, base(r['parameter_raw'])[:44])
+        u = str(r.get('unit_raw') or ''); tsr = ts_of.get(base(r['parameter_raw'])) if not isTS else r
+        c.drawCentredString(xs[1] + 31, y, re.sub(r'\s*(OS|TS)$', '', u)[:12] if hasts else u[:12])
+        c.setFont(FB, 7.8)
+        if not isTS: c.drawCentredString(xs[2] + 31, y, fmt(r['raw'])[:11])
+        if hasts and tsr: c.drawCentredString(xs[3] + 31, y, fmt(tsr['raw'])[:11])
+        c.setFont(F, 7.8)
+        for j, (h, hr) in enumerate(prev):
+            v = pick(hr, (r['parameter_raw'],))
+            if v: c.drawCentredString(xs[k0 + j] + 31, y, fmt(v['raw'])[:11])
+        c.setFillColor(col(MUTED)); c.drawString(xs[k0 + len(prev)] + 6, y, ' '.join(x for x in (str(r.get('basis') or ''), str(r.get('method') or '')) if x and x not in ('OS', lab))[:26]); c.setFillColor(col(INK))
+        c.setStrokeColor(col(RULE)); c.setLineWidth(.3); c.line(L, y - 3, xr, y - 3)
+    if not rows:
+        y -= 14; c.setFont(F, 8); c.setFillColor(col(MUTED)); c.drawString(L + 4, y, 'Noch keine freigegebenen Werte.'); c.setFillColor(col(INK))
+    y -= 16; c.setFont(F, 7.2); c.setFillColor(col(MUTED))
+    for t in simpleSplit(fremd_text(doc, lab) + '. "<" = unter Bestimmungsgrenze, leere Felder = nicht untersucht. „aktuell“ = pro kg Originalsubstanz (OS), „aktuell (TS)“ = pro kg Trockensubstanz. Frühere Proben derselben Lagerstelle rechts daneben.', F, 7.2, Rr - L):
+        if y < 44: break
+        c.drawString(L, y, t); y -= 9.5
+    c.setFillColor(col(INK))
+    footer(1); c.showPage(); c.save()
     return buf.getvalue()

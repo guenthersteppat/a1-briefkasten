@@ -179,7 +179,7 @@ def kw_mem(item, any_lab=False):
         if not x.get('kw'): continue
         pn = x['probe']; lbl = owner_maps()[1].get(x.get('kunde')) or x.get('kunde_text') or ''
         lb = x.get('werte_labor') or 'K&W'
-        m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), x.get('art') if x.get('art') and 'Gär' not in x.get('art','') else 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
+        m.execute('insert into pilot_eligible_sample values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)', ('D' + pn, pn, lb, pn, x.get('probenahme') or x.get('eingang'), x.get('berichtsdatum'), str(x.get('kunde')) + '-' + str(x.get('behaelter')), lbl, x.get('kunde') or '', x.get('behaelter'), x.get('behaelter'), x.get('art') if x.get('art') and x.get('art') != 'Gärprobe' else 'Gärprobe', 'F', x.get('bericht') or ('K&W/NESLab ' + pn)))
         for k, (v, u) in x['kw'].items():
             m.execute('insert into result values(?,?,?,?,?,?,?,?)', (k, v, u, 'OS', lb, pn, 'D' + pn, 'released'))
     # Verlauf: gleiche Kundennummer + gleicher Behälter, gleiches Labor, aus der Portal-Datenbank ergänzen
