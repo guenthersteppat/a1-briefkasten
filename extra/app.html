@@ -402,9 +402,9 @@ async function geteilt(){nav('mehr');await loadShares();
      :`<a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(x.probe)}" target="_blank" onclick="post('/x/api/share/gelesen',{id:${x.id}})">📄 PDF</a> <a class="btn sm ghost" href="#/verlauf/t/${encodeURIComponent(x.probe)}">📈 Verlauf</a>`};
   const kd=x=>{try{return JSON.parse(x.ref||'{}').kunde||''}catch(e){return ''}};
   V().innerHTML=`<div class="hero"><h1>👥 Mit mir geteilt</h1><p>Berichte, die Kolleg:innen für dich freigegeben haben.</p></div><div class="wrap">
-   ${SH.an_mich.length?SH.an_mich.map(x=>`<div class="card"><div class="row"><div style="flex:1"><div class="ttl">${esc(kd(x)||x.probe)} ${x.gelesen?'':'<span class="tag bad">neu</span>'}</div><div class="sub">Probe ${esc(x.probe)} · von <b>${esc(x.von_name)}</b> · ${new Date(x.ts).toLocaleString('de-DE')}</div>${x.notiz?`<div class="msg">„${esc(x.notiz)}“</div>`:''}</div><div>${open(x)}</div></div></div>`).join(''):'<div class="empty">Noch nichts mit dir geteilt.</div>'}
+   ${SH.an_mich.length?SH.an_mich.map(x=>`<div class="card"><div class="row"><div style="flex:1"><div class="ttl">${esc(kd(x)||x.probe)} ${x.gelesen?'':'<span class="tag bad">neu</span>'}</div><div class="sub">Probe ${esc(x.probe)} · von <b>${esc(x.von_name)}</b> · ${tsDE(x.ts)}</div>${x.notiz?`<div class="msg">„${esc(x.notiz)}“</div>`:''}</div><div>${open(x)}</div></div></div>`).join(''):'<div class="empty">Noch nichts mit dir geteilt.</div>'}
    <div class="dayh">Von mir freigegeben <span class="sub">· ${SH.von_mir.length}</span></div>
-   ${SH.von_mir.length?`<div class="card">${SH.von_mir.map(x=>`<div class="sub" style="padding:4px 0">${new Date(x.ts).toLocaleString('de-DE')} · ${esc(kd(x)||x.probe)} (${esc(x.probe)}) → ${esc((SH.kollegen.find(k=>k.id===x.an)||{}).name||x.an)} ${x.gelesen?'· ✓ angesehen':''}</div>`).join('')}</div>`:'<div class="empty">Noch nichts freigegeben.</div>'}</div>`}
+   ${SH.von_mir.length?`<div class="card">${SH.von_mir.map(x=>`<div class="sub" style="padding:4px 0">${tsDE(x.ts)} · ${esc(kd(x)||x.probe)} (${esc(x.probe)}) → ${esc((SH.kollegen.find(k=>k.id===x.an)||{}).name||x.an)} ${x.gelesen?'· ✓ angesehen':''}</div>`).join('')}</div>`:'<div class="empty">Noch nichts freigegeben.</div>'}</div>`}
 // ---- Laborbereich ----
 let LB={lab:''};
 function plaus(s){const out=[];if(!s.kw)return out;const g=n=>{const e=Object.entries(s.kw).find(([k])=>k.toLowerCase().startsWith(n));return e?{v:num(e[1][0]),u:e[1][1],k:e[0]}:null};
@@ -501,7 +501,7 @@ async function labor(){
   if(ME.labor){manBox();erLoad()}aqBox();
 }
 async function aqBox(){let d;try{d=await j('/x/api/anfragen')}catch(e){return}const A=d.anfragen||[],o=A.filter(x=>x.status==='offen');$('#aqCnt').textContent='· '+o.length+' offen';
-  $('#aqBox').innerHTML=A.slice(0,40).map(x=>`<div class="sub" style="padding:6px 0;border-bottom:1px solid var(--line)">${x.status==='offen'?'<span class="tag bad">offen</span>':'<span class="tag ok">erledigt</span>'} <b>${esc(x.probe)}</b> · ${esc(x.typ)} · von ${esc(x.user)} · ${new Date(x.ts).toLocaleString('de-DE')}<br>${esc(x.text)} ${x.status==='offen'&&ME.labor?`<button class="btn sm" onclick="post('/x/api/anfrage/erledigt',{id:${x.id}}).then(()=>aqBox())">erledigt</button>`:''}</div>`).join('')||'<div class="sub">Keine Anfragen.</div>'}
+  $('#aqBox').innerHTML=A.slice(0,40).map(x=>`<div class="sub" style="padding:6px 0;border-bottom:1px solid var(--line)">${x.status==='offen'?'<span class="tag bad">offen</span>':'<span class="tag ok">erledigt</span>'} <b>${esc(x.probe)}</b> · ${esc(x.typ)} · von ${esc(x.user)} · ${tsDE(x.ts)}<br>${esc(x.text)} ${x.status==='offen'&&ME.labor?`<button class="btn sm" onclick="post('/x/api/anfrage/erledigt',{id:${x.id}}).then(()=>aqBox())">erledigt</button>`:''}</div>`).join('')||'<div class="sub">Keine Anfragen.</div>'}
 const BFL={bestaetigt:['ok','✔ Bestätigt – Betreuer informiert'],nachmessung:['warn','↻ Nachmessung angefordert'],korrektur:['warn','✎ Wert wird korrigiert'],kein_befund:['','✕ Kein Befund (Fehler erkannt)'],kommentar:['','💬 Kommentar']};
 function whyOf(s){const res=Object.entries(s.kw||{}).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));return evaluate(res,null).hits.map(h=>`${h.c.text_original}: ${h.r.raw} ${h.r.unit_raw||''}`).join(' · ')}
 function bfChip(p){const L=(window._BF||{})[p];if(!L||!L.length)return '<span class="tag bad">offen</span>';const x=L.filter(r=>r.status!=='kommentar').pop()||L[L.length-1];const d=BFL[x.status]||['',x.status];return `<span class="tag ${d[0]}">${d[1]}</span><div class="sub">${esc(x.user)} · ${new Date(x.ts).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${x.kommentar?' – '+esc(x.kommentar):''}</div>`}
@@ -517,7 +517,7 @@ function bfSheet(p){const s=TR.proben.find(x=>x.probe===p)||{};const L=(window._
    <button class="btn sm ghost" onclick="bfSet('${esc(p)}','kein_befund')">✕ Kein Befund</button>
    <button class="btn sm ghost" onclick="bfSet('${esc(p)}','kommentar')">💬 Nur Kommentar</button></div>
   <a class="btn sm ghost" style="margin-top:8px" href="#/verlauf/t/${encodeURIComponent(p)}" onclick="closeSheet()">📈 Verlauf ansehen</a>
-  ${L.length?`<div class="dayh">Historie</div>${L.map(r=>`<div class="sub">${new Date(r.ts).toLocaleString('de-DE')} · ${esc(r.user)} · ${esc((BFL[r.status]||['',r.status])[1])}${r.kommentar?' – '+esc(r.kommentar):''}</div>`).join('')}`:''}`)}
+  ${L.length?`<div class="dayh">Historie</div>${L.map(r=>`<div class="sub">${tsDE(r.ts)} · ${esc(r.user)} · ${esc((BFL[r.status]||['',r.status])[1])}${r.kommentar?' – '+esc(r.kommentar):''}</div>`).join('')}`:''}`)}
 async function bfSet(p,st,silent){const s=TR.proben.find(x=>x.probe===p)||{};const k=(document.getElementById('bfK')||{}).value||'';
   let bu='';try{const sh=SH||await loadShares();const cand=(sh.kollegen||[]).find(x=>(s.betreuer||'').toLowerCase().includes((x.name||'').toLowerCase().split(' ').pop()||'#'));bu=cand?cand.id:''}catch(e){}
   try{await post('/x/api/befund',{probe:p,status:st,kommentar:k,betreuer_user:st==='bestaetigt'?bu:'',kunde:s.kunde_name||s.kunde_text||''});if(!silent){closeSheet();toastMsg('Gespeichert ✓'+(st==='bestaetigt'&&bu?' – Betreuer informiert':''));labor()}}catch(e){toastMsg('Fehler: '+e.message+' (Begründung nötig?)')}}
@@ -542,12 +542,13 @@ async function manSave(){const art=$('#mA').value;const b={probe:$('#mP').value.
   if(!b.probe||!b.feld||!b.grund){toastMsg('Probe, Parameter/Feld und Grund bitte ausfüllen');return}
   try{await post('/x/api/manuell',b);toastMsg('Entwurf gespeichert – jetzt zweite Person freigeben lassen');labor()}catch(e){toastMsg('Fehler: '+e.message)}}
 // ---- Abrufprotokoll ----
+function tsDE(t){if(!t)return '';const d=new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(t)?t:t+'Z');return isNaN(d)?String(t):d.toLocaleString('de-DE',{timeZone:'Europe/Berlin',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}
 async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class="skel"></div></div>';
   let d;try{d=await j('/x/api/abrufe')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Nur für die Führung sichtbar.</div></div>';return}
   const A=d.abrufe||[];window._AB=A;
   const per={};A.forEach(a=>{const o=per[a.name]=per[a.name]||{n:0,last:'',pdf:0};o.n++;if(!o.last||a.ts>o.last)o.last=a.ts;if(/PDF/.test(a.what))o.pdf++});
   const draw=window.abDraw=(q)=>{const l=(window._AB||[]).filter(a=>!q||[a.name,a.what,a.ref].join(' ').toLowerCase().includes(q.toLowerCase())).slice(0,400);
-    document.getElementById('abl').innerHTML=l.map(a=>`<tr><td style="white-space:nowrap">${new Date(a.ts).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td>${esc(a.name)}</td><td>${esc(a.what)}</td><td>${esc(a.ref||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">Keine Einträge.</td></tr>'};
+    document.getElementById('abl').innerHTML=l.map(a=>`<tr><td style="white-space:nowrap">${tsDE(a.ts)}</td><td>${esc(a.name)}</td><td>${esc(a.what)}</td><td>${esc(a.ref||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">Keine Einträge.</td></tr>'};
   V().innerHTML=`<div class="hero"><h1>🧾 Abrufprotokoll</h1><p>Wer hat das Portal wann genutzt – sichtbar nur für Guntis, Jan Nottorf, Daniel Gottschalk und Bettina Frauz.</p></div><div class="wrap">
    <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Abrufe</th><th>davon PDFs</th><th>zuletzt</th></tr></thead><tbody>${Object.entries(per).sort((a,b)=>b[1].last.localeCompare(a[1].last)).map(([n,o])=>`<tr><td><b>${esc(n)}</b></td><td>${o.n}</td><td>${o.pdf}</td><td>${new Date(o.last).toLocaleString('de-DE')}</td></tr>`).join('')}</tbody></table></div>
    <div class="bar"><input class="grow" placeholder="Filtern nach Person, Aktion, Probe …" oninput="abDraw(this.value)"></div>
