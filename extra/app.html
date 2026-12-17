@@ -326,24 +326,43 @@ async function verlauf(q){
    ${R.some(r=>r.archiv)?'<p class="sub"><b>Grau/kursiv = Archivwerte</b> aus der Datenübernahme, noch nicht vom Labor geprüft (Vier-Augen-Freigabe offen). Nur zur Orientierung, nicht für Kundenberichte.</p>':''}<p class="sub">Grundlage: freigegebene Laborwerte im Portal. „&lt;“-Werte bleiben so stehen, leere Felder heißen „nicht gemessen“, nicht 0.</p></div>`;
 }
 // ---- Laborbereich ----
+let LB={lab:''};
+function plaus(s){const out=[];if(!s.kw)return out;const g=n=>{const e=Object.entries(s.kw).find(([k])=>k.toLowerCase().startsWith(n));return e?{v:num(e[1][0]),u:e[1][1],k:e[0]}:null};
+  const ph=g('ph');if(ph&&ph.v!=null&&(ph.v<5||ph.v>9.5))out.push(`pH ${ph.v} unplausibel`);
+  const ft=Object.entries(s.kw).find(([k])=>k.toLowerCase().includes('fos')&&k.toLowerCase().includes('tac'));if(ft){const v=num(ft[1][0]);if(v!=null&&(v>2||v<0.02))out.push(`FOS/TAC ${ft[1][0]} auffällig`)}
+  const ts=g('trockenr')||g('trockens');if(ts&&ts.v!=null&&/gär|fermenter|f\d|ng|endlager/i.test((s.art||'')+' '+(s.behaelter||''))&&ts.v>20&&(ts.u||'').includes('%'))out.push(`TS ${ts.v} % für Gärprobe hoch`);
+  Object.entries(s.kw).forEach(([k,v])=>{if((v[1]||'').trim()===''&&!/ph|fos\/tac/i.test(k))out.push(`${k}: Einheit fehlt`)});
+  return out.slice(0,3)}
 async function labor(){
   nav('mehr');if(!TR)await loadTracking();
-  const P=TR.proben,today=new Date().toISOString().slice(0,10),y=new Date(Date.now()-3*864e5).toISOString().slice(0,10),lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
-  const labs={};P.forEach(s=>{const L=s.labor||'?';const o=labs[L]=labs[L]||{u:0,n:0,w:0,f:0};if(s.stufe<4&&!stale(s))o.u++;if(nf(s))o.n++;if(s.stufe===4)o.w++;if(s.stufe>=5&&(s.berichtsdatum||'')>=lim)o.f++});
-  const frisch=P.filter(s=>(s.eingang||'')>=y&&s.probe!=='–').sort((a,b)=>(b.eingang||'').localeCompare(a.eingang||''));
-  const warten=P.filter(s=>s.stufe===4).sort((a,b)=>(b.berichtsdatum||'').localeCompare(a.berichtsdatum||''));
-  const ohneK=P.filter(s=>!(s.kunde_name||s.kunde_text)&&s.probe!=='–');
-  const unkl=P.filter(s=>s.probe==='–');
-  const row=s=>`<tr><td>${esc(s.probe)}</td><td>${esc(s.labor)}</td><td>${kname(s)}</td><td>${esc(s.behaelter||'')}</td><td>${fmt(s.eingang)}</td><td>${fmt(s.berichtsdatum)}</td></tr>`;
-  const tbl=(l,max)=>l.length?`<div class="card" style="overflow:auto"><table><thead><tr><th>Probe</th><th>Labor</th><th>Kunde</th><th>Behälter</th><th>Eingang</th><th>Ergebnis</th></tr></thead><tbody>${l.slice(0,max).map(row).join('')}</tbody></table>${l.length>max?`<div class="sub">… ${l.length-max} weitere</div>`:''}</div>`:'<div class="empty">Nichts offen.</div>';
-  V().innerHTML=`<div class="hero"><h1>🧪 Laborbereich</h1><p>Arbeitsansicht für das Laborteam – was ist rein, was fehlt, was muss zugeordnet werden.</p></div><div class="wrap">
-   <div class="card" style="overflow:auto"><table><thead><tr><th>Labor</th><th>unterwegs</th><th>überfällig</th><th>gemeldet, Werte fehlen</th><th>fertig (14 Tage)</th></tr></thead><tbody>
-   ${Object.entries(labs).sort((a,b)=>b[1].u+b[1].f-a[1].u-a[1].f).map(([L,o])=>`<tr><td><b>${esc(L)}</b></td><td>${o.u}</td><td>${o.n?'<span class="tag bad">'+o.n+'</span>':0}</td><td>${o.w}</td><td>${o.f}</td></tr>`).join('')}</tbody></table></div>
-   <div class="dayh">Neu im Labor (letzte 3 Tage) <span class="sub">· ${frisch.length}</span></div>${tbl(frisch,60)}
-   <div class="dayh">Labor hat Ergebnis gemeldet – Werte noch nicht im Portal <span class="sub">· ${warten.length}</span></div>${tbl(warten,60)}
-   <div class="dayh">Kunde noch nicht zugeordnet <span class="sub">· ${ohneK.length}</span></div>${tbl(ohneK,40)}
-   <div class="dayh">Postfach-Eingänge ohne Probennummer <span class="sub">· ${unkl.length}</span></div>${unkl.length?`<div class="card">${unkl.map(s=>`<div class="sub" style="padding:4px 0">${fmt(s.eingang)} · ${esc(s.labor)} · ${esc(s.betreff||s.behaelter||'')}</div>`).join('')}</div>`:'<div class="empty">Keine.</div>'}
-   <p class="sub">Fachliche Freigabe bleibt beim Menschen (Vier-Augen-Prinzip). Diese Ansicht ändert nichts an den Daten.</p></div>`;
+  let P=TR.proben.filter(s=>s.probe!=='–');const labsAll=[...new Set(P.map(s=>s.labor).filter(Boolean))].sort();
+  if(LB.lab)P=P.filter(s=>s.labor===LB.lab);
+  const y=new Date(Date.now()-3*864e5).toISOString().slice(0,10),lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
+  const offen=P.filter(s=>s.stufe<4&&!stale(s)),ueber=P.filter(nf),warten=P.filter(s=>s.stufe===4),neu=offen.filter(s=>(s.eingang||'')>=y);
+  const krit=[],plz=[];P.filter(s=>s.kw&&(s.berichtsdatum||'')>=lim).forEach(s=>{const a=kwAmpel(s);if(a==='rot'||a==='gelb')krit.push([s,a]);const pl=plaus(s);if(pl.length)plz.push([s,pl])});
+  const ohneK=P.filter(s=>!(s.kunde_name||s.kunde_text));const unkl=TR.proben.filter(s=>s.probe==='–');
+  const labs={};P.forEach(s=>{const L=s.labor||'?';const o=labs[L]=labs[L]||{u:0,n:0,w:0,f:0,t:[]};if(s.stufe<4&&!stale(s))o.u++;if(nf(s))o.n++;if(s.stufe===4)o.w++;if(s.stufe>=5&&(s.berichtsdatum||'')>=lim)o.f++;if(s.eingang&&s.berichtsdatum&&s.berichtsdatum>=s.eingang)o.t.push((new Date(s.berichtsdatum)-new Date(s.eingang))/864e5)});
+  const row=s=>`<tr><td>${esc(s.probe)}</td><td>${esc(s.labor)}</td><td>${kname(s)}</td><td>${esc(s.behaelter||'')}</td><td>${fmt(s.eingang)}</td><td>${s.werktage!=null?s.werktage+' WT':fmt(s.berichtsdatum)}</td></tr>`;
+  const tbl=(l,max)=>l.length?`<div class="card" style="overflow:auto"><table><thead><tr><th>Probe</th><th>Labor</th><th>Kunde</th><th>Behälter</th><th>Eingang</th><th>Alter / Ergebnis</th></tr></thead><tbody>${l.slice(0,max).map(row).join('')}</tbody></table>${l.length>max?`<div class="sub">… ${l.length-max} weitere</div>`:''}</div>`:'<div class="empty">Nichts offen. 🌿</div>';
+  const tile=(n,t,sub,c,go)=>`<div class="kpi" style="cursor:pointer;${c?'background:'+c+'22':''}" onclick="document.getElementById('${go}').scrollIntoView({behavior:'smooth'})"><b>${n}</b><small>${t}<br>${sub}</small></div>`;
+  const pipe=[['Angemeldet',P.filter(s=>s.stufe===1).length],['Im Labor',P.filter(s=>s.stufe===2||s.stufe===3).length],['Gemeldet, Werte fehlen',warten.length],['Werte im Portal (14 T)',P.filter(s=>s.stufe>=5&&(s.berichtsdatum||'')>=lim).length]];
+  V().innerHTML=`<div class="hero"><h1>🧪 Laborcockpit</h1><p>Was ist heute zu tun? Eingang, Überfälliges, kritische Befunde, Plausibilität, Zuordnung.</p>
+   <div class="kpis">${tile(offen.length,'offene Proben',neu.length+' neu (3 Tage)','','lb-neu')}${tile(ueber.length,'überfällig','beim Labor nachhaken','#d64545','lb-ueber')}${tile(krit.length,'kritische Befunde','fachlich prüfen','#e0b020','lb-krit')}${tile(warten.length,'gemeldet','Werte fehlen noch','','lb-wart')}</div></div>
+   <div class="wrap"><div class="bar"><select onchange="LB.lab=this.value;labor()"><option value="">Alle Labore</option>${labsAll.map(l=>`<option ${l===LB.lab?'selected':''}>${esc(l)}</option>`).join('')}</select></div>
+   <div class="card"><div class="ttl">Probenpipeline</div><div style="display:flex;gap:6px;margin-top:10px">${pipe.map(([t,n],i)=>`<div style="flex:${Math.max(1,n)};min-width:90px;background:${['#d9e8c4','#b5d58a','#e8d38a','#7DB32A'][i]};border-radius:10px;padding:8px"><b>${n}</b><div class="sub">${t}</div></div>`).join('')}</div></div>
+   <div class="card" style="overflow:auto"><div class="ttl">SLA je Labor</div><table><thead><tr><th>Labor</th><th>unterwegs</th><th>überfällig</th><th>gemeldet</th><th>fertig 14 T</th><th>Median Durchlauf</th></tr></thead><tbody>
+   ${Object.entries(labs).sort((a,b)=>b[1].u+b[1].f-a[1].u-a[1].f).map(([L,o])=>`<tr style="cursor:pointer" onclick="LB.lab='${esc(L)}';labor()"><td><b>${esc(L)}</b></td><td>${o.u}</td><td>${o.n?'<span class="tag bad">'+o.n+'</span>':0}</td><td>${o.w}</td><td>${o.f}</td><td>${o.t.length?median(o.t).toFixed(1)+' T':'–'}</td></tr>`).join('')}</tbody></table></div>
+   <div class="dayh" id="lb-krit">⚠️ Kritische Befunde (14 Tage, Meldekriterien) <span class="sub">· ${krit.length}</span></div>
+   ${krit.length?`<div class="card" style="overflow:auto"><table><thead><tr><th>Stufe</th><th>Probe</th><th>Kunde</th><th>Behälter</th><th>Ergebnis</th><th></th></tr></thead><tbody>${krit.sort((a,b)=>a[1]===b[1]?0:a[1]==='rot'?-1:1).map(([s,a])=>`<tr><td><span class="tag ${a==='rot'?'bad':'warn'}">${a==='rot'?'Sofort melden':'Hinweis'}</span></td><td>${esc(s.probe)}</td><td>${kname(s)}</td><td>${esc(s.behaelter||'')}</td><td>${fmt(s.berichtsdatum)}</td><td><a class="btn sm ghost" href="#/verlauf/t/${encodeURIComponent(s.probe)}">Verlauf</a></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Keine.</div>'}
+   <div class="dayh">🔎 Plausibilitätsprüfung <span class="sub">· ${plz.length} · analytische Auffälligkeiten, nicht biologische Bewertung</span></div>
+   ${plz.length?`<div class="card">${plz.slice(0,40).map(([s,pl])=>`<div class="sub" style="padding:4px 0"><b>${esc(s.probe)}</b> · ${kname(s)} · ${esc(s.labor)} – ${pl.map(esc).join(' · ')}</div>`).join('')}</div>`:'<div class="empty">Keine Auffälligkeiten.</div>'}
+   <div class="dayh" id="lb-ueber">⏰ Überfällig – beim Labor nachhaken <span class="sub">· ${ueber.length}</span></div>${tbl(ueber,60)}
+   <div class="dayh" id="lb-neu">📥 Neu im Labor (3 Tage) <span class="sub">· ${neu.length}</span></div>${tbl(neu,60)}
+   <div class="dayh" id="lb-wart">📨 Labor hat gemeldet – Werte noch nicht im Portal <span class="sub">· ${warten.length}</span></div>${tbl(warten,60)}
+   <div class="dayh">🧩 Kunde noch nicht zugeordnet <span class="sub">· ${ohneK.length}</span></div>${tbl(ohneK,40)}
+   <div class="dayh">✉️ Postfach-Eingänge ohne Probennummer <span class="sub">· ${unkl.length}</span></div>${unkl.length?`<div class="card">${unkl.map(s=>`<div class="sub" style="padding:4px 0">${fmt(s.eingang)} · ${esc(s.labor)} · ${esc(s.betreff||s.behaelter||'')}</div>`).join('')}</div>`:'<div class="empty">Keine.</div>'}
+   <div class="card"><div class="ttl">✅ Vier-Augen-Freigabe</div><div class="sub">Kommt als Nächstes: Bericht prüfen → kommentieren → zweite Person gibt frei. Grundsatz: Das System unterstützt, der Mensch entscheidet. Fehlende oder nicht bewertbare Daten sind grau, nie grün.</div></div>
+   </div>`;
 }
 // ---- Abrufprotokoll ----
 async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class="skel"></div></div>';
@@ -377,22 +396,23 @@ async function fuehrung(){nav('mehr');if(!TR)await loadTracking();
   // Durchlaufzeit
   const tat={};P.forEach(s=>{if(s.eingang&&s.berichtsdatum&&s.berichtsdatum>=s.eingang){const d=(new Date(s.berichtsdatum)-new Date(s.eingang))/864e5;(tat[s.labor]=tat[s.labor]||[]).push(d)}});
   // Ampel
-  const amp={rot:0,gelb:0,gruen:0};const rotList=[];P.forEach(s=>{const a=kwAmpel(s);if(a&&amp[a]!=null){amp[a]++;if(a==='rot')rotList.push(s)}});
+  const amp={rot:0,gelb:0,gruen:0,grau:0};const rotList=[];P.forEach(s=>{const a=kwAmpel(s);if(a&&amp[a]!=null){amp[a]++;if(a==='rot')rotList.push(s)}});
   // Betreuer
   const bt={};P.forEach(s=>{const b=s.betreuer||'– ohne Betreuer –';const o=bt[b]=bt[b]||{n:0,k:new Set(),offen:0};o.n++;if(s.kunde)o.k.add(s.kunde);if(s.stufe<4)o.offen++});
   // Kunden ohne Probe seit > 60 Tagen (Basis: alle Daten)
   const lastBy={};TR.proben.forEach(s=>{if(!s.kunde)return;const d=s.probenahme||s.eingang||s.berichtsdatum||'';const o=lastBy[s.kunde]=lastBy[s.kunde]||{d:'',n:0,s};o.n++;if(d>o.d){o.d=d;o.s=s}});
   const cut=new Date(Date.now()-60*864e5).toISOString().slice(0,10);
   const ruhig=Object.entries(lastBy).filter(([k,o])=>o.d&&o.d<cut&&o.n>=2).sort((a,b)=>b[1].n-a[1].n).slice(0,25);
+  const mk=d=>d.slice(0,7),nowM=new Date().toISOString().slice(0,7),prevM=new Date(new Date().getFullYear(),new Date().getMonth()-1,15).toISOString().slice(0,7);const cM=TR.proben.filter(s=>mk(s.eingang||s.berichtsdatum||'')===nowM).length,pM=TR.proben.filter(s=>mk(s.eingang||s.berichtsdatum||'')===prevM).length;
   const pick=(m)=>`<button class="chip ${FU.m===m?'on':''}" onclick="FU.m=${m};fuehrung()">${m} Monate</button>`;
   V().innerHTML=`<div class="hero"><h1>📊 Analytik-Übersicht</h1><p>Führungsansicht – alles klickbar und filterbar. Grundlage: Probenverlauf im Portal (${TR.proben.length} Proben 2026).</p>
-   <div class="kpis"><div class="kpi"><b>${P.length}</b><small>Proben im Zeitraum</small></div><div class="kpi"><b>${P.filter(s=>s.stufe>=4).length}</b><small>mit Ergebnis</small></div><div class="kpi"><b>${new Set(P.map(s=>s.kunde).filter(Boolean)).size}</b><small>aktive Kunden</small></div><div class="kpi"><b>${(median([].concat(...Object.values(tat)))??0).toFixed?.(1)??'–'}</b><small>Ø Tage bis Ergebnis (Median)</small></div></div></div>
+   <div class="kpis"><div class="kpi"><b>${P.length}</b><small>Proben im Zeitraum</small></div><div class="kpi"><b>${P.filter(s=>s.stufe>=4).length}</b><small>mit Ergebnis</small></div><div class="kpi"><b>${new Set(P.map(s=>s.kunde).filter(Boolean)).size}</b><small>aktive Kunden</small></div><div class="kpi"><b>${cM}</b><small>Proben diesen Monat<br>Vormonat ${pM}</small></div><div class="kpi"><b>${(median([].concat(...Object.values(tat)))??0).toFixed?.(1)??'–'}</b><small>Ø Tage bis Ergebnis (Median)</small></div></div></div>
    <div class="wrap"><div class="bar">${pick(3)}${pick(6)}${pick(12)}
     <select onchange="FU.lab=this.value;fuehrung()"><option value="">Alle Labore</option>${labsAll.map(l=>`<option ${l===FU.lab?'selected':''}>${esc(l)}</option>`).join('')}</select>
     <select onchange="FU.own=this.value;fuehrung()"><option value="">Alle Betreuer</option>${owners.map(o=>`<option ${o===FU.own?'selected':''}>${esc(o)}</option>`).join('')}</select></div>
    <div class="card"><div class="ttl">Proben pro Monat je Labor</div><div class="sub">Balken anklicken = Proben anzeigen</div>${bars(months,labs,COLS,'fuDrill')}<div class="sub">${labs.map((l,i)=>`<span class="tag" style="border-left:10px solid ${COLS[i%COLS.length]}">${esc(l)}</span>`).join(' ')}</div></div>
    <div class="grid2"><div class="card"><div class="ttl">Durchlaufzeit Eingang → Ergebnis</div><table><thead><tr><th>Labor</th><th>Median</th><th>90 % fertig nach</th><th>Proben</th></tr></thead><tbody>${Object.entries(tat).map(([l,a])=>`<tr><td>${esc(l)}</td><td><b>${median(a).toFixed(1)} T</b></td><td>${pct(a,.9).toFixed(0)} T</td><td>${a.length}</td></tr>`).join('')||'<tr><td colspan=4 class="sub">keine Daten</td></tr>'}</tbody></table><div class="sub">Kalendertage, nur Proben mit beiden Daten.</div></div>
-   <div class="card"><div class="ttl">Ampel (Proben mit Werten im Portal-Verlauf)</div><div style="display:flex;gap:10px;margin:10px 0">${[['rot','#d64545','Sofort melden'],['gelb','#e0b020','Hinweis'],['gruen','#7DB32A','im Rahmen']].map(([k,c,t])=>`<div class="kpi" style="flex:1;background:${c}22;cursor:pointer" onclick="${k==='rot'?'fuList(\'rot\')':''}"><b style="color:${c}">${amp[k]}</b><small>${t}</small></div>`).join('')}</div><div class="sub">Bewertung nach Meldekriterien (Bettina Frauz). ALS-Werte aus der Datenbank folgen im nächsten Schritt.</div></div></div>
+   <div class="card"><div class="ttl">Ampel (Proben mit Werten im Portal-Verlauf)</div><div style="display:flex;gap:10px;margin:10px 0">${[['rot','#d64545','Sofort melden'],['gelb','#e0b020','Hinweis'],['gruen','#7DB32A','im Rahmen'],['grau','#999999','nicht bewertbar']].map(([k,c,t])=>`<div class="kpi" style="flex:1;background:${c}22;cursor:pointer" onclick="${k==='rot'?'fuList(\'rot\')':''}"><b style="color:${c}">${amp[k]}</b><small>${t}</small></div>`).join('')}</div><div class="sub">Bewertung nach Meldekriterien (Bettina Frauz). ALS-Werte aus der Datenbank folgen im nächsten Schritt.</div></div></div>
    <div class="card" style="overflow:auto"><div class="ttl">Betreuer im Zeitraum</div><table><thead><tr><th>Betreuer</th><th>Proben</th><th>Kunden</th><th>offen</th></tr></thead><tbody>${Object.entries(bt).sort((a,b)=>b[1].n-a[1].n).map(([b,o])=>`<tr style="cursor:pointer" onclick="FU.own='${esc(b).replace(/'/g,'')}';fuehrung()"><td>${esc(b)}</td><td><b>${o.n}</b></td><td>${o.k.size}</td><td>${o.offen}</td></tr>`).join('')}</tbody></table></div>
    <div class="card" style="overflow:auto"><div class="ttl">💡 Vertriebschance: Kunden ohne neue Probe seit über 60 Tagen</div><div class="sub">Kunden mit mindestens 2 Proben 2026, letzte Probe älter als 60 Tage</div><table><thead><tr><th>Kunde</th><th>letzte Probe</th><th>Proben 2026</th><th>Betreuer</th></tr></thead><tbody>${ruhig.map(([k,o])=>`<tr><td>${kname(o.s)}</td><td>${fmt(o.d)}</td><td>${o.n}</td><td>${esc(o.s.betreuer||'–')}</td></tr>`).join('')||'<tr><td colspan=4 class="sub">keine</td></tr>'}</tbody></table></div>
    <div id="fuL"></div>
