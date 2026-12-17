@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Read-only: welche Zugriffslogs gibt es für 16.12.? Mode: status
+set -u
+ls -la /var/log/caddy/ 2>/dev/null | head; grep -n "log" /etc/caddy/Caddyfile 2>/dev/null | head
+for f in /var/log/caddy/*.log /var/log/caddy/*.log.1; do [ -f "$f" ] && { echo "== $f"; head -c 600 "$f"; echo; grep -c '2026-12-16\|"ts":17977' "$f"; }; done
+journalctl -u authelia --since 2026-12-15 --until 2026-12-17 --no-pager 2>/dev/null | grep -i "success\|authenticated\|user" | tail -5
+journalctl -u caddy --since 2026-12-16 --until 2026-12-17 --no-pager 2>/dev/null | head -3
+docker ps --format '{{.Names}}' 2>/dev/null
+echo LOGS DONE

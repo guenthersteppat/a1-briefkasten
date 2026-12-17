@@ -139,8 +139,8 @@ function statusText(s){
   return `Im Labor (Analyse läuft) · ${wd} Werktag${wd===1?'':'e'} seit Eingang`+(s.soll?` · erwartet bis ${fmt(s.soll)}`:'');
 }
 function plain(s){const a=kwAmpel(s);const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);
-  const C={rot:['#d64545','🔴 Auffällig – bitte zeitnah mit dem Kunden sprechen'],gelb:['#e0b020','🟡 Beobachten – ein Wert liegt im Hinweisbereich'],gruen:['#7DB32A','🟢 Biologie im Rahmen – keine Auffälligkeiten'],grau:['#999','⚪ Nicht bewertbar – zu wenige Kernwerte (z. B. nur Spurenelemente/Futter)']}[a||'grau'];
-  const why=e.hits.slice(0,2).map(h=>h.c.text_original).join(' · ');
+  const C={rot:['#d64545','🔴 Auffällig – bitte zeitnah mit dem Kunden sprechen'],gelb:['#e0b020','🟡 Beobachten – ein Wert liegt im Hinweisbereich'],gruen:['#7DB32A','🟢 Biologie im Rahmen – keine Auffälligkeiten'],grau:['#999','⚪ Keine Ampel – Futter-/Substratprobe oder zu wenige Fermenterwerte']}[a||'grau'];
+  const why=a==='rot'||a==='gelb'?e.hits.map(h=>`${h.c.text_original} (gemessen ${h.r.raw} ${h.r.unit_raw||''})`).join(' · '):'';
   return `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${C[0]}18;border-left:4px solid ${C[0]}"><b>${C[1]}</b>${why?`<div class="sub">${esc(why)}</div>`:''}<div class="sub"><a href="#/erklaert" onclick="event.stopPropagation()">Was bedeuten die Werte?</a></div></div>`}
 function kname(s){const n=s.kunde_name||s.kunde_text;if(n)return esc(n);if(s.kunde)return 'Kunde '+esc(s.kunde)+' <span class="tag warn">Name fehlt</span>';return '<span class="tag warn">Kunde noch nicht zugeordnet</span>'}
 const SK={ergebnis:['berichtsdatum','Ergebnis'],eingang:['eingang','Labor-Eingang'],probenahme:['probenahme','Probenahme']};
@@ -461,7 +461,8 @@ async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class=
 let FU={m:6,lab:'',own:''};
 function median(a){if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);const m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2}
 function pct(a,p){if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor(p*b.length))]}
-function kwAmpel(s){if(!s.kw)return null;const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);return e.state}
+function isFerm(s){const t=((s.art||'')+' '+(s.behaelter||'')+' '+(s.labor||'')).toLowerCase();if(/silage|futter|gülle|guelle|mist|rübe|ruebe|getreide|mais-ganz|substrat|lks/.test(t))return false;return true}
+function kwAmpel(s){if(!s.kw)return null;if(!isFerm(s))return 'grau';const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);return e.state}
 function bars(data,keys,colors,onClick){const W=640,H=180,n=data.length||1,bw=Math.max(8,(W-40)/n-6),mx=Math.max(1,...data.map(d=>keys.reduce((a,k)=>a+(d[k]||0),0)));
   return `<svg viewBox="0 0 ${W} ${H+30}" style="width:100%;height:auto">${data.map((d,i)=>{let y=H;const x=30+i*((W-40)/n);return keys.map((k,j)=>{const h=(d[k]||0)/mx*(H-10);y-=h;return h?`<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${colors[j%colors.length]}" style="cursor:pointer" onclick="${onClick}('${d.label}','${k}')"><title>${esc(d.label)} · ${esc(k)}: ${d[k]}</title></rect>`:''}).join('')+`<text x="${x+bw/2}" y="${H+14}" font-size="10" text-anchor="middle" fill="#666">${esc(d.label)}</text><text x="${x+bw/2}" y="${y-3}" font-size="10" text-anchor="middle" fill="#333">${keys.reduce((a,k)=>a+(d[k]||0),0)||''}</text>`}).join('')}</svg>`}
 const COLS=['#7DB32A','#1E231C','#C9A227','#4A90A4','#B5523B','#8E7CC3','#999'];
