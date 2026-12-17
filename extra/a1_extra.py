@@ -701,6 +701,7 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/anfrage':
                 probe = str(b.get('probe') or '')[:80]; typ = str(b.get('typ') or '')[:80]; text = str(b.get('text') or '')[:2000]
                 if not probe or not text: return self.send(400, {'error': 'Probe und Text nötig'})
+                if not probe_allowed(me, probe): return self.send(403, {'error': 'keine Berechtigung'})
                 c.execute('insert into anfrage(ts,user,probe,typ,text) values(?,?,?,?,?)', (now, me['user'], probe, typ, text)); c.commit()
                 log_abruf(me, 'Anfrage ans Labor: ' + typ, probe); return self.send(200, {'ok': True})
             if p == '/x/api/anfrage/erledigt':
@@ -710,6 +711,7 @@ class H(BaseHTTPRequestHandler):
                 an = [str(x)[:128] for x in (b.get('an') or []) if re.fullmatch(r'[A-Za-z0-9._@-]{1,128}', str(x))][:20]
                 probe = str(b.get('probe') or '')[:80]; ref = json.dumps(b.get('ref') or {}, ensure_ascii=False)[:600]; notiz = str(b.get('notiz') or '')[:1000]
                 if not an or not probe: return self.send(400, {'error': 'Empfänger und Probe nötig'})
+                if not probe_allowed(me, probe): return self.send(403, {'error': 'nur eigene Proben können geteilt werden'})
                 for a in an: c.execute('insert into share(ts,von,an,probe,ref,notiz) values(?,?,?,?,?,?)', (now, me['user'], a, probe, ref, notiz))
                 c.commit(); log_abruf(me, 'Bericht freigegeben an ' + ', '.join(an), probe); return self.send(200, {'ok': True, 'n': len(an)})
             if p == '/x/api/share/gelesen':
