@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Read-only: Diagnose Archivzugriff als Dienstnutzer. Mode: status
+# Read-only: Diagnose Archiv-Endpunkte roh. Mode: status
 set -u
-ls -ld /var/lib/a1-archiv
-sudo -u a1extra python3 - <<'PY'
-import sqlite3,os
-f='/var/lib/a1-archiv/archiv.sqlite'
-print('exists',os.path.exists(f),'readable',os.access(f,os.R_OK))
+S=/run/a1-extra/extra.sock
+for u in '/x/api/archiv/uebersicht' '/x/api/archiv/stichprobe?kunde=12842&jahr=2023' '/x/api/verlauf?probe=25-174368-01'; do
+ echo "== $u"; curl -s --unix-socket $S -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://a1-analytik.sampower.de$u" | head -c 700; echo; done
+grep -n "archiv_uebersicht\|immutable" /opt/a1-extra/a1_extra.py | head -5
+cd /opt/a1-extra && sudo -u a1extra python3 -c "
+import sys;sys.argv=['x'];import importlib.util as u;s=u.spec_from_file_location('m','/opt/a1-extra/a1_extra.py');m=u.module_from_spec(s)
 try:
-    s=sqlite3.connect('file:'+f+'?mode=ro&immutable=1',uri=True)
-    print('samples',s.execute('select count(*) from sample').fetchone())
-except Exception as e: print('ERR',repr(e))
-PY
-systemctl show -p ProtectSystem,ProtectHome,ReadOnlyPaths,InaccessiblePaths,TemporaryFileSystem,BindReadOnlyPaths a1-extra
-nsenter -t $(systemctl show -p MainPID --value a1-extra) -m ls -l /var/lib/a1-archiv 2>&1 | head
-journalctl -u a1-extra -n 15 --no-pager -o cat | tail -15
-echo DIAG DONE
+  s.loader.exec_module(m)
+except SystemExit: pass
+except Exception as e: print('import',repr(e))
+try: d=m.archiv_uebersicht();print('direct',len(d))
+except Exception as e: print('direct ERR',repr(e))
+" 2>&1 | tail -5
+echo DIAG2 DONE
