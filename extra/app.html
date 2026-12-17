@@ -98,6 +98,7 @@ tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
 </head>
 <body>
 <div class="top">
+  <button class="ib" id="bBack" title="Zurück" style="display:none" onclick="if(history.length>1)history.back();else go('#/')">←</button>
   <img src="/x/static/logo.png" alt="SaMpower">
   <div class="who"><b id="hello">Hallo!</b><span id="role"></span></div>
   <button class="ib" id="bSearch" title="Suche" style="display:none" onclick="go('#/suche')">🔎</button>
@@ -238,7 +239,7 @@ async function analyse(id,sample,lab){
   V().innerHTML='<div class="wrap"><div class="skel"></div><div class="skel" style="height:300px"></div></div>';nav('');
   let d;try{d=await j(`/api/detail?id=${encodeURIComponent(id)}&sample=${encodeURIComponent(sample)}&lab=${encodeURIComponent(lab)}`)}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Analyse nicht verfügbar ('+e.message+').</div></div>';return}
   await loadCrit();let prev=null;try{prev=(await j(`/x/api/prev?id=${encodeURIComponent(id)}&sample=${encodeURIComponent(sample)}&lab=${encodeURIComponent(lab)}`)).prev}catch(e){}
-  const doc=d.document||{},res=d.results||[],ev=evaluate(res,prev);
+  const doc=d.document||{},res=d.results||[],ev=evaluate(res,prev);fetch('/x/api/hit?w=Analyse%20angesehen&k='+encodeURIComponent(doc.external_sample_id||sample));
   const label={rot:'Sofort melden',gelb:'Hinweis beachten',gruen:'Alles im Rahmen',grau:'Bewertung offen'}[ev.state];
   const sub={rot:'Mindestens ein Sofortmeldekriterium ist erfüllt.',gelb:'Mindestens ein Hinweiskriterium ist erfüllt.',gruen:'Kein Melde- oder Hinweiskriterium erfüllt.',grau:ev.why||''}[ev.state];
   const hitIdx=new Map(ev.hits.map(h=>[h.r,h.c.stufe]));
@@ -344,10 +345,68 @@ async function labor(){
    <div class="dayh">Postfach-Eingänge ohne Probennummer <span class="sub">· ${unkl.length}</span></div>${unkl.length?`<div class="card">${unkl.map(s=>`<div class="sub" style="padding:4px 0">${fmt(s.eingang)} · ${esc(s.labor)} · ${esc(s.betreff||s.behaelter||'')}</div>`).join('')}</div>`:'<div class="empty">Keine.</div>'}
    <p class="sub">Fachliche Freigabe bleibt beim Menschen (Vier-Augen-Prinzip). Diese Ansicht ändert nichts an den Daten.</p></div>`;
 }
+// ---- Abrufprotokoll ----
+async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class="skel"></div></div>';
+  let d;try{d=await j('/x/api/abrufe')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Nur für die Führung sichtbar.</div></div>';return}
+  const A=d.abrufe||[];window._AB=A;
+  const per={};A.forEach(a=>{const o=per[a.name]=per[a.name]||{n:0,last:'',pdf:0};o.n++;if(!o.last||a.ts>o.last)o.last=a.ts;if(/PDF/.test(a.what))o.pdf++});
+  const draw=window.abDraw=(q)=>{const l=(window._AB||[]).filter(a=>!q||[a.name,a.what,a.ref].join(' ').toLowerCase().includes(q.toLowerCase())).slice(0,400);
+    document.getElementById('abl').innerHTML=l.map(a=>`<tr><td style="white-space:nowrap">${new Date(a.ts).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</td><td>${esc(a.name)}</td><td>${esc(a.what)}</td><td>${esc(a.ref||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="sub">Keine Einträge.</td></tr>'};
+  V().innerHTML=`<div class="hero"><h1>🧾 Abrufprotokoll</h1><p>Wer hat das Portal wann genutzt – sichtbar nur für Guntis, Jan Nottorf, Daniel Gottschalk und Bettina Frauz.</p></div><div class="wrap">
+   <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Abrufe</th><th>davon PDFs</th><th>zuletzt</th></tr></thead><tbody>${Object.entries(per).sort((a,b)=>b[1].last.localeCompare(a[1].last)).map(([n,o])=>`<tr><td><b>${esc(n)}</b></td><td>${o.n}</td><td>${o.pdf}</td><td>${new Date(o.last).toLocaleString('de-DE')}</td></tr>`).join('')}</tbody></table></div>
+   <div class="bar"><input class="grow" placeholder="Filtern nach Person, Aktion, Probe …" oninput="abDraw(this.value)"></div>
+   <div class="card" style="overflow:auto"><table><thead><tr><th>Zeit</th><th>Person</th><th>Aktion</th><th>Probe</th></tr></thead><tbody id="abl"></tbody></table></div>
+   <p class="sub">Protokolliert ab 17.12.2026: Portal geöffnet, Analyse angesehen, Verlauf, PDF-Abrufe.</p></div>`;draw('')}
+// ---- Führungs-Übersicht ----
+let FU={m:6,lab:'',own:''};
+function median(a){if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);const m=b.length>>1;return b.length%2?b[m]:(b[m-1]+b[m])/2}
+function pct(a,p){if(!a.length)return null;const b=a.slice().sort((x,y)=>x-y);return b[Math.min(b.length-1,Math.floor(p*b.length))]}
+function kwAmpel(s){if(!s.kw)return null;const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);return e.state}
+function bars(data,keys,colors,onClick){const W=640,H=180,n=data.length||1,bw=Math.max(8,(W-40)/n-6),mx=Math.max(1,...data.map(d=>keys.reduce((a,k)=>a+(d[k]||0),0)));
+  return `<svg viewBox="0 0 ${W} ${H+30}" style="width:100%;height:auto">${data.map((d,i)=>{let y=H;const x=30+i*((W-40)/n);return keys.map((k,j)=>{const h=(d[k]||0)/mx*(H-10);y-=h;return h?`<rect x="${x}" y="${y}" width="${bw}" height="${h}" fill="${colors[j%colors.length]}" style="cursor:pointer" onclick="${onClick}('${d.label}','${k}')"><title>${esc(d.label)} · ${esc(k)}: ${d[k]}</title></rect>`:''}).join('')+`<text x="${x+bw/2}" y="${H+14}" font-size="10" text-anchor="middle" fill="#666">${esc(d.label)}</text><text x="${x+bw/2}" y="${y-3}" font-size="10" text-anchor="middle" fill="#333">${keys.reduce((a,k)=>a+(d[k]||0),0)||''}</text>`}).join('')}</svg>`}
+const COLS=['#7DB32A','#1E231C','#C9A227','#4A90A4','#B5523B','#8E7CC3','#999'];
+async function fuehrung(){nav('mehr');if(!TR)await loadTracking();
+  const lim=new Date(Date.now()-FU.m*30.4*864e5).toISOString().slice(0,10);
+  let P=TR.proben.filter(s=>s.probe!=='–'&&((s.eingang||s.berichtsdatum||'')>=lim));
+  const labsAll=[...new Set(TR.proben.map(s=>s.labor).filter(Boolean))].sort();
+  if(FU.lab)P=P.filter(s=>s.labor===FU.lab);if(FU.own)P=P.filter(s=>(s.betreuer||'–')===FU.own);
+  const owners=[...new Set(TR.proben.map(s=>s.betreuer||'–'))].sort();
+  // Monate x Labor
+  const mon={};P.forEach(s=>{const m=(s.eingang||s.berichtsdatum||'').slice(0,7);if(!m)return;const o=mon[m]=mon[m]||{label:m.slice(5)+'/'+m.slice(2,4)};o[s.labor]=(o[s.labor]||0)+1});
+  const months=Object.keys(mon).sort().map(k=>mon[k]);const labs=[...new Set(P.map(s=>s.labor))];
+  // Durchlaufzeit
+  const tat={};P.forEach(s=>{if(s.eingang&&s.berichtsdatum&&s.berichtsdatum>=s.eingang){const d=(new Date(s.berichtsdatum)-new Date(s.eingang))/864e5;(tat[s.labor]=tat[s.labor]||[]).push(d)}});
+  // Ampel
+  const amp={rot:0,gelb:0,gruen:0};const rotList=[];P.forEach(s=>{const a=kwAmpel(s);if(a&&amp[a]!=null){amp[a]++;if(a==='rot')rotList.push(s)}});
+  // Betreuer
+  const bt={};P.forEach(s=>{const b=s.betreuer||'– ohne Betreuer –';const o=bt[b]=bt[b]||{n:0,k:new Set(),offen:0};o.n++;if(s.kunde)o.k.add(s.kunde);if(s.stufe<4)o.offen++});
+  // Kunden ohne Probe seit > 60 Tagen (Basis: alle Daten)
+  const lastBy={};TR.proben.forEach(s=>{if(!s.kunde)return;const d=s.probenahme||s.eingang||s.berichtsdatum||'';const o=lastBy[s.kunde]=lastBy[s.kunde]||{d:'',n:0,s};o.n++;if(d>o.d){o.d=d;o.s=s}});
+  const cut=new Date(Date.now()-60*864e5).toISOString().slice(0,10);
+  const ruhig=Object.entries(lastBy).filter(([k,o])=>o.d&&o.d<cut&&o.n>=2).sort((a,b)=>b[1].n-a[1].n).slice(0,25);
+  const pick=(m)=>`<button class="chip ${FU.m===m?'on':''}" onclick="FU.m=${m};fuehrung()">${m} Monate</button>`;
+  V().innerHTML=`<div class="hero"><h1>📊 Analytik-Übersicht</h1><p>Führungsansicht – alles klickbar und filterbar. Grundlage: Probenverlauf im Portal (${TR.proben.length} Proben 2026).</p>
+   <div class="kpis"><div class="kpi"><b>${P.length}</b><small>Proben im Zeitraum</small></div><div class="kpi"><b>${P.filter(s=>s.stufe>=4).length}</b><small>mit Ergebnis</small></div><div class="kpi"><b>${new Set(P.map(s=>s.kunde).filter(Boolean)).size}</b><small>aktive Kunden</small></div><div class="kpi"><b>${(median([].concat(...Object.values(tat)))??0).toFixed?.(1)??'–'}</b><small>Ø Tage bis Ergebnis (Median)</small></div></div></div>
+   <div class="wrap"><div class="bar">${pick(3)}${pick(6)}${pick(12)}
+    <select onchange="FU.lab=this.value;fuehrung()"><option value="">Alle Labore</option>${labsAll.map(l=>`<option ${l===FU.lab?'selected':''}>${esc(l)}</option>`).join('')}</select>
+    <select onchange="FU.own=this.value;fuehrung()"><option value="">Alle Betreuer</option>${owners.map(o=>`<option ${o===FU.own?'selected':''}>${esc(o)}</option>`).join('')}</select></div>
+   <div class="card"><div class="ttl">Proben pro Monat je Labor</div><div class="sub">Balken anklicken = Proben anzeigen</div>${bars(months,labs,COLS,'fuDrill')}<div class="sub">${labs.map((l,i)=>`<span class="tag" style="border-left:10px solid ${COLS[i%COLS.length]}">${esc(l)}</span>`).join(' ')}</div></div>
+   <div class="grid2"><div class="card"><div class="ttl">Durchlaufzeit Eingang → Ergebnis</div><table><thead><tr><th>Labor</th><th>Median</th><th>90 % fertig nach</th><th>Proben</th></tr></thead><tbody>${Object.entries(tat).map(([l,a])=>`<tr><td>${esc(l)}</td><td><b>${median(a).toFixed(1)} T</b></td><td>${pct(a,.9).toFixed(0)} T</td><td>${a.length}</td></tr>`).join('')||'<tr><td colspan=4 class="sub">keine Daten</td></tr>'}</tbody></table><div class="sub">Kalendertage, nur Proben mit beiden Daten.</div></div>
+   <div class="card"><div class="ttl">Ampel (Proben mit Werten im Portal-Verlauf)</div><div style="display:flex;gap:10px;margin:10px 0">${[['rot','#d64545','Sofort melden'],['gelb','#e0b020','Hinweis'],['gruen','#7DB32A','im Rahmen']].map(([k,c,t])=>`<div class="kpi" style="flex:1;background:${c}22;cursor:pointer" onclick="${k==='rot'?'fuList(\'rot\')':''}"><b style="color:${c}">${amp[k]}</b><small>${t}</small></div>`).join('')}</div><div class="sub">Bewertung nach Meldekriterien (Bettina Frauz). ALS-Werte aus der Datenbank folgen im nächsten Schritt.</div></div></div>
+   <div class="card" style="overflow:auto"><div class="ttl">Betreuer im Zeitraum</div><table><thead><tr><th>Betreuer</th><th>Proben</th><th>Kunden</th><th>offen</th></tr></thead><tbody>${Object.entries(bt).sort((a,b)=>b[1].n-a[1].n).map(([b,o])=>`<tr style="cursor:pointer" onclick="FU.own='${esc(b).replace(/'/g,'')}';fuehrung()"><td>${esc(b)}</td><td><b>${o.n}</b></td><td>${o.k.size}</td><td>${o.offen}</td></tr>`).join('')}</tbody></table></div>
+   <div class="card" style="overflow:auto"><div class="ttl">💡 Vertriebschance: Kunden ohne neue Probe seit über 60 Tagen</div><div class="sub">Kunden mit mindestens 2 Proben 2026, letzte Probe älter als 60 Tage</div><table><thead><tr><th>Kunde</th><th>letzte Probe</th><th>Proben 2026</th><th>Betreuer</th></tr></thead><tbody>${ruhig.map(([k,o])=>`<tr><td>${kname(o.s)}</td><td>${fmt(o.d)}</td><td>${o.n}</td><td>${esc(o.s.betreuer||'–')}</td></tr>`).join('')||'<tr><td colspan=4 class="sub">keine</td></tr>'}</tbody></table></div>
+   <div id="fuL"></div>
+   <p class="sub">Feedback & Wünsche gern direkt im <a href="#/treffpunkt">Treffpunkt</a> – die Übersicht wird laufend erweitert.</p></div>`;
+  window._FUP=P;window._FURot=rotList;
+}
+function fuDrill(label,lab){const P=(window._FUP||[]).filter(s=>{const m=(s.eingang||s.berichtsdatum||'').slice(0,7);return m&&(m.slice(5)+'/'+m.slice(2,4))===label&&s.labor===lab});fuShow(`${lab} · ${label}`,P)}
+function fuList(k){fuShow('Sofort melden (rot)',window._FURot||[])}
+function fuShow(t,P){document.getElementById('fuL').innerHTML=`<div class="dayh">${esc(t)} <span class="sub">· ${P.length}</span></div><div class="grid2">${P.slice(0,60).map(card).join('')}</div>`;document.getElementById('fuL').scrollIntoView({behavior:'smooth'})}
 // ---- Mehr ----
 function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
   ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
   <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
+  ${ME.fuehrung?`<div class="card click" onclick="go('#/fuehrung')"><div class="ttl">📊 Analytik-Übersicht (Führung)</div><div class="sub">Volumen, Durchlaufzeiten, Auffälligkeiten, Vertriebschancen – zum Klicken und Filtern</div></div><div class="card click" onclick="go('#/abrufe')"><div class="ttl">🧾 Abrufprotokoll</div><div class="sub">Wer hat wann was im Portal angesehen oder heruntergeladen</div></div>`:''}
   ${['a1-admin','a1-management','a1-qm'].includes(ME.role)?`<div class="card click" onclick="go('#/labor')"><div class="ttl">🧪 Laborbereich</div><div class="sub">Für das Laborteam: Eingang, offene Ergebnisse, Zuordnung, Lücken je Labor</div></div>`:''}
   <div class="card click" onclick="home('alle');go('#/')"><div class="ttl">📦 Alle Proben</div><div class="sub">Komplette Liste inklusive erledigter</div></div>
   <div class="card click" onclick="location.href='/klassisch'"><div class="ttl">📈 Klassische Ansicht</div><div class="sub">Kunde → Anlage → Probenahmestelle, Verlauf und Trends</div></div>
@@ -356,12 +415,12 @@ function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" st
 function nav(n){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===n))}
 async function route(){
   const h=location.hash||'#/';const m=h.match(/^#\/analyse\/([^/]+)\/([^/]+)\/([^/]+)/);
-  closeSheet();window.scrollTo(0,0);
+  closeSheet();window.scrollTo(0,0);$('#bBack').style.display=['#/','','#/neu','#/nachfassen','#/mehr'].includes(h)?'none':'';
   try{
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
-   if(h==='#/labor')return labor();
+   if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
    if(h==='#/benachrichtigungen')return notif();if(h==='#/suche')return suche();
    if(h==='#/treffpunkt')return treff();if(h==='#/mehr')return mehr();

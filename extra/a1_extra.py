@@ -15,6 +15,19 @@ SOCK = '/run/a1-extra/extra.sock'
 ROLES = ('a1-admin', 'a1-management', 'a1-advisor', 'a1-qm', 'a1-pilot-reader')
 HOLIDAYS = {'2026-12-24', '2026-12-25', '2026-12-26', '2026-12-31', '2027-01-01'}
 
+FUEHRUNG_KEYS = ('gottschalk', 'nottorf', 'frauz', 'steppat', 'guntis')
+def is_fuehrung(me):
+    if me['role'] == 'a1-admin': return True
+    try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8')).get(me['user'], {})
+    except Exception: um = {}
+    hay = (me['user'] + ' ' + str(um.get('name') or '')).lower()
+    return me['role'] in ('a1-admin', 'a1-management') and any(k in hay for k in FUEHRUNG_KEYS)
+
+def log_abruf(me, what, ref=''):
+    try:
+        c = db(); c.execute('insert into abruf values(?,?,?,?,?)', (datetime.datetime.now().isoformat(timespec='seconds'), me['user'], me['role'], what, str(ref)[:160])); c.commit(); c.close()
+    except Exception: pass
+
 def db():
     c = sqlite3.connect(STATE / 'extra.sqlite', timeout=10)
     c.row_factory = sqlite3.Row
@@ -24,6 +37,7 @@ def db():
     CREATE TABLE IF NOT EXISTS topic(id INTEGER PRIMARY KEY, forum_id INTEGER NOT NULL, title TEXT NOT NULL, created_by TEXT, created TEXT, last TEXT);
     CREATE TABLE IF NOT EXISTS post(id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL, body TEXT NOT NULL, created_by TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS handed(user TEXT PRIMARY KEY, by TEXT, at TEXT);
+    CREATE TABLE IF NOT EXISTS abruf(ts TEXT, user TEXT, role TEXT, what TEXT, ref TEXT);
     ''')
     if c.execute('select count(*) from forum').fetchone()[0] == 0:
         now = datetime.datetime.now().isoformat(timespec='seconds')
@@ -238,7 +252,17 @@ class H(BaseHTTPRequestHandler):
         if not me: return self.send(403, {'error': 'forbidden'})
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path
         g = lambda k: (q.get(k, [''])[0] or '')[:200]
+        LOGW = {'/': 'Portal geöffnet', '/index.html': 'Portal geöffnet', '/x/api/pdf': 'PDF-Bericht', '/x/api/kwpdf': 'PDF-Auswertung', '/x/api/verlauf': 'Verlauf angesehen', '/klassisch': 'Klassische Ansicht'}
+        if p in LOGW: log_abruf(me, LOGW[p], g('probe') or g('sample') or '')
+        if p == '/x/api/hit': log_abruf(me, g('w') or 'Ansicht', g('k')); return self.send(200, {'ok': True})
         try:
+            if p == '/x/api/abrufe':
+                if not is_fuehrung(me): return self.send(403, {'error': 'nur Führung'})
+                c = db(); rows = [dict(r) for r in c.execute('select * from abruf order by ts desc limit 3000')]; c.close()
+                try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8'))
+                except Exception: um = {}
+                for r in rows: r['name'] = (um.get(r['user'], {}) or {}).get('name') or r['user']
+                return self.send(200, {'abrufe': rows})
             if p in ('/', '/index.html'):
                 return self.send(200, APP_HTML.read_bytes(), 'text/html; charset=utf-8')
             if p == '/klassisch':
@@ -257,7 +281,7 @@ class H(BaseHTTPRequestHandler):
                 except Exception: um = {}
                 if um.get('owner_id') and not prefs.get('betreuer_id'): prefs['betreuer_id'] = um['owner_id']
                 search = me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True)
-                return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id'))})
+                return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id')), 'fuehrung': is_fuehrung(me)})
             if p == '/x/api/pdf':
                 lab = g('lab') or 'ALS'
                 if lab not in ('ALS', 'K&W') or not g('id') or not g('sample'): return self.send(400, {'error': 'scope'})
