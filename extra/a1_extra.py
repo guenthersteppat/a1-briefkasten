@@ -48,6 +48,7 @@ def db():
     CREATE TABLE IF NOT EXISTS handed(user TEXT PRIMARY KEY, by TEXT, at TEXT);
     CREATE TABLE IF NOT EXISTS abruf(ts TEXT, user TEXT, role TEXT, what TEXT, ref TEXT);
     CREATE TABLE IF NOT EXISTS manuell(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, art TEXT, feld TEXT, wert TEXT, einheit TEXT, labor TEXT, grund TEXT, status TEXT DEFAULT 'entwurf', freigabe_user TEXT, freigabe_ts TEXT);
+    CREATE TABLE IF NOT EXISTS befund(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, status TEXT, kommentar TEXT);
     CREATE TABLE IF NOT EXISTS anfrage(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, typ TEXT, text TEXT, status TEXT DEFAULT 'offen', erledigt_user TEXT, erledigt_ts TEXT);
     CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY, ts TEXT, von TEXT, an TEXT, probe TEXT, ref TEXT, notiz TEXT, gelesen INTEGER DEFAULT 0);
     ''')
@@ -288,6 +289,11 @@ class H(BaseHTTPRequestHandler):
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c = db(); rows = [dict(r) for r in c.execute('select * from manuell order by ts desc limit 500')]; c.close()
                 return self.send(200, {'eintraege': rows, 'ich': me['user']})
+            if p == '/x/api/befunde':
+                c = db(); rows = [dict(r) for r in c.execute('select * from befund order by ts')]; c.close()
+                last = {}
+                for r in rows: last.setdefault(r['probe'], []).append(r)
+                return self.send(200, {'befunde': last})
             if p == '/x/api/anfragen':
                 c = db(); rows = [dict(r) for r in c.execute('select * from anfrage order by ts desc limit 300')]; c.close()
                 if not is_labor(me): rows = [r for r in rows if r['user'] == me['user']]
@@ -462,6 +468,16 @@ class H(BaseHTTPRequestHandler):
             if p == '/x/api/manuell/verwerfen':
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 c.execute("update manuell set status='verworfen', freigabe_user=?, freigabe_ts=? where id=? and status='entwurf'", (me['user'], now, int(b.get('id') or 0))); c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/befund':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                st = str(b.get('status') or '')
+                if st not in ('bestaetigt', 'nachmessung', 'korrektur', 'kein_befund', 'kommentar'): return self.send(400, {'error': 'Status'})
+                probe = str(b.get('probe') or '')[:80]; kom = str(b.get('kommentar') or '')[:1000]
+                if st in ('kein_befund', 'nachmessung') and not kom: return self.send(400, {'error': 'Begründung nötig'})
+                c.execute('insert into befund(ts,user,probe,status,kommentar) values(?,?,?,?,?)', (now, me['user'], probe, st, kom))
+                if st == 'bestaetigt' and b.get('betreuer_user'):
+                    c.execute('insert into share(ts,von,an,probe,ref,notiz) values(?,?,?,?,?,?)', (now, me['user'], str(b['betreuer_user'])[:128], probe, json.dumps({'t': 'kw', 'probe': probe, 'kunde': str(b.get('kunde') or '')[:120]}), 'Labor bestätigt kritischen Befund: ' + (kom or 'bitte Kunden kontaktieren')))
+                c.commit(); log_abruf(me, 'Befund: ' + st, probe); return self.send(200, {'ok': True})
             if p == '/x/api/anfrage':
                 probe = str(b.get('probe') or '')[:80]; typ = str(b.get('typ') or '')[:80]; text = str(b.get('text') or '')[:2000]
                 if not probe or not text: return self.send(400, {'error': 'Probe und Text nötig'})
