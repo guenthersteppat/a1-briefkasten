@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+python3 - <<'P'
+import sqlite3
+for f in ('/var/lib/a1-archiv/archiv.sqlite','/var/lib/a1-pilot-data/approved.sqlite'):
+    try:
+        c=sqlite3.connect('file:'+f+'?mode=ro&immutable=1',uri=True)
+        tabs=[r[0] for r in c.execute("select name from sqlite_master where type='table'")]
+        t='sample' if 'sample' in tabs else 'pilot_eligible_sample'
+        cols=[r[1] for r in c.execute(f'pragma table_info({t})')]
+        kc='customer_key' if 'customer_key' in cols else [x for x in cols if 'cust' in x or 'kunde' in x][0]
+        dc=[x for x in cols if 'date' in x or 'sampled' in x][:1]
+        rows=c.execute(f"select count(*) {(',min('+dc[0]+'),max('+dc[0]+')') if dc else ''} from {t} where {kc}='14333'").fetchone()
+        print(f,t,rows)
+    except Exception as e: print(f,'ERR',e)
+P
