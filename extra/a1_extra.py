@@ -23,6 +23,15 @@ def is_fuehrung(me):
     hay = (me['user'] + ' ' + str(um.get('name') or '')).lower()
     return me['role'] in ('a1-admin', 'a1-management') and any(k in hay for k in FUEHRUNG_KEYS)
 
+LABOR_KEYS = ('buchlij', 'rathje', 'tödter', 'toedter', 'todter', 'steppat', 'guntis')
+def is_labor(me):
+    if me['role'] == 'a1-admin': return True
+    try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8')).get(me['user'], {})
+    except Exception: um = {}
+    hay = (me['user'] + ' ' + str(um.get('name') or '')).lower()
+    return any(k in hay for k in LABOR_KEYS)
+MAN_FELDER = ('kunde', 'kunde_text', 'behaelter', 'art', 'status', 'probenahme', 'eingang', 'berichtsdatum', 'bericht')
+
 def log_abruf(me, what, ref=''):
     try:
         c = db(); c.execute('insert into abruf values(?,?,?,?,?)', (datetime.datetime.now().isoformat(timespec='seconds'), me['user'], me['role'], what, str(ref)[:160])); c.commit(); c.close()
@@ -38,6 +47,8 @@ def db():
     CREATE TABLE IF NOT EXISTS post(id INTEGER PRIMARY KEY, topic_id INTEGER NOT NULL, body TEXT NOT NULL, created_by TEXT, created TEXT);
     CREATE TABLE IF NOT EXISTS handed(user TEXT PRIMARY KEY, by TEXT, at TEXT);
     CREATE TABLE IF NOT EXISTS abruf(ts TEXT, user TEXT, role TEXT, what TEXT, ref TEXT);
+    CREATE TABLE IF NOT EXISTS manuell(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, art TEXT, feld TEXT, wert TEXT, einheit TEXT, labor TEXT, grund TEXT, status TEXT DEFAULT 'entwurf', freigabe_user TEXT, freigabe_ts TEXT);
+    CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY, ts TEXT, von TEXT, an TEXT, probe TEXT, ref TEXT, notiz TEXT, gelesen INTEGER DEFAULT 0);
     ''')
     if c.execute('select count(*) from forum').fetchone()[0] == 0:
         now = datetime.datetime.now().isoformat(timespec='seconds')
@@ -103,9 +114,25 @@ def _owner_maps():
 
 def build_tracking(owner_filter):
     t = tracking_data(); own, lab, elig, owners_list = owner_maps(); out = []
-    try: kb = json.loads((ETC / 'kunden_betreuer.json').read_text(encoding='utf-8'))
-    except Exception: kb = {}
+    kb = {}
+    for fn in ('kunden_betreuer_crm.json', 'kunden_betreuer.json'):
+        try: kb.update(json.loads((ETC / fn).read_text(encoding='utf-8')))
+        except Exception: pass
+    man = {}
+    try:
+        c0 = db()
+        for r in c0.execute("select * from manuell where status='freigegeben' order by freigabe_ts"): man.setdefault(r['probe'], []).append(dict(r))
+        c0.close()
+    except Exception: pass
     for s in t.get('proben', []):
+        if s.get('probe') in man:
+            s = json.loads(json.dumps(s)); s['manuell'] = []
+            for r in man[s['probe']]:
+                if r['art'] == 'wert':
+                    s.setdefault('kw', {}); s['kw'][r['feld']] = [r['wert'], r['einheit'] or '']
+                    s['werte_labor'] = s.get('werte_labor') or r['labor'] or s.get('labor')
+                elif r['feld'] in MAN_FELDER: s[r['feld']] = r['wert']
+                s['manuell'].append({'feld': r['feld'], 'wert': r['wert'], 'von': r['user'], 'frei': r['freigabe_user'], 'grund': r['grund']})
         k = s.get('kunde'); o = own.get(k, (None, None))
         if o[0] is None and str(k) in kb:
             o = (kb[str(k)], next((b for a, b in owners_list if a == kb[str(k)]), kb[str(k)]))
@@ -256,6 +283,20 @@ class H(BaseHTTPRequestHandler):
         if p in LOGW: log_abruf(me, LOGW[p], g('probe') or g('sample') or '')
         if p == '/x/api/hit': log_abruf(me, g('w') or 'Ansicht', g('k')); return self.send(200, {'ok': True})
         try:
+            if p == '/x/api/manuell':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                c = db(); rows = [dict(r) for r in c.execute('select * from manuell order by ts desc limit 500')]; c.close()
+                return self.send(200, {'eintraege': rows, 'ich': me['user']})
+            if p == '/x/api/shares':
+                try: um = json.loads((ETC / 'users.json').read_text(encoding='utf-8'))
+                except Exception: um = {}
+                mine = {me['user'], str((um.get(me['user'], {}) or {}).get('owner_id') or '')} - {''}
+                c = db(); rows = [dict(r) for r in c.execute('select * from share order by ts desc limit 500')]; c.close()
+                nm = lambda u: (um.get(u, {}) or {}).get('name') or u
+                inn = [dict(r, von_name=nm(r['von'])) for r in rows if r['an'] in mine]
+                out = [dict(r, an_name=r['an']) for r in rows if r['von'] == me['user']]
+                users = sorted([{'id': u, 'name': v.get('name') or u} for u, v in um.items() if isinstance(v, dict)], key=lambda x: x['name'])
+                return self.send(200, {'an_mich': inn, 'von_mir': out, 'kollegen': users})
             if p == '/x/api/abrufe':
                 if not is_fuehrung(me): return self.send(403, {'error': 'nur Führung'})
                 c = db(); rows = [dict(r) for r in c.execute('select * from abruf order by ts desc limit 3000')]; c.close()
@@ -281,7 +322,7 @@ class H(BaseHTTPRequestHandler):
                 except Exception: um = {}
                 if um.get('owner_id') and not prefs.get('betreuer_id'): prefs['betreuer_id'] = um['owner_id']
                 search = me['role'] in ('a1-admin', 'a1-management') and me['user'] not in ('jennifer.bunk', 'jochen.blinn') and um.get('search', True)
-                return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id')), 'fuehrung': is_fuehrung(me)})
+                return self.send(200, {**me, 'prefs': prefs, 'search': search, 'name': um.get('name'), 'betreuer': bool(um.get('owner_id')), 'fuehrung': is_fuehrung(me), 'labor': is_labor(me)})
             if p == '/x/api/pdf':
                 lab = g('lab') or 'ALS'
                 if lab not in ('ALS', 'K&W') or not g('id') or not g('sample'): return self.send(400, {'error': 'scope'})
@@ -398,6 +439,32 @@ class H(BaseHTTPRequestHandler):
         p = urlparse(self.path).path; now = datetime.datetime.now().isoformat(timespec='seconds')
         try:
             b = self.body_json(); c = db()
+            if p == '/x/api/manuell':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                art = 'wert' if b.get('art') == 'wert' else 'feld'; feld = str(b.get('feld') or '').strip()[:120]
+                if not feld or (art == 'feld' and feld not in MAN_FELDER): return self.send(400, {'error': 'Feld ungültig'})
+                probe = str(b.get('probe') or '').strip()[:80]; grund = str(b.get('grund') or '').strip()[:500]
+                if not probe or not grund: return self.send(400, {'error': 'Probe und Grund nötig'})
+                c.execute('insert into manuell(ts,user,probe,art,feld,wert,einheit,labor,grund) values(?,?,?,?,?,?,?,?,?)', (now, me['user'], probe, art, feld, str(b.get('wert') or '').strip()[:80], str(b.get('einheit') or '').strip()[:40], str(b.get('labor') or '').strip()[:40], grund))
+                c.commit(); log_abruf(me, 'Manuelle Erfassung (Entwurf): ' + feld, probe); return self.send(200, {'ok': True})
+            if p == '/x/api/manuell/freigabe':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                r = c.execute('select * from manuell where id=?', (int(b.get('id') or 0),)).fetchone()
+                if not r or r['status'] != 'entwurf': return self.send(400, {'error': 'nicht offen'})
+                if r['user'] == me['user']: return self.send(400, {'error': 'Vier-Augen-Prinzip: Freigabe durch eine zweite Person'})
+                c.execute("update manuell set status='freigegeben', freigabe_user=?, freigabe_ts=? where id=?", (me['user'], now, r['id'])); c.commit()
+                log_abruf(me, 'Manuelle Erfassung freigegeben: ' + r['feld'], r['probe']); return self.send(200, {'ok': True})
+            if p == '/x/api/manuell/verwerfen':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                c.execute("update manuell set status='verworfen', freigabe_user=?, freigabe_ts=? where id=? and status='entwurf'", (me['user'], now, int(b.get('id') or 0))); c.commit(); return self.send(200, {'ok': True})
+            if p == '/x/api/share':
+                an = [str(x)[:128] for x in (b.get('an') or []) if re.fullmatch(r'[A-Za-z0-9._@-]{1,128}', str(x))][:20]
+                probe = str(b.get('probe') or '')[:80]; ref = json.dumps(b.get('ref') or {}, ensure_ascii=False)[:600]; notiz = str(b.get('notiz') or '')[:1000]
+                if not an or not probe: return self.send(400, {'error': 'Empfänger und Probe nötig'})
+                for a in an: c.execute('insert into share(ts,von,an,probe,ref,notiz) values(?,?,?,?,?,?)', (now, me['user'], a, probe, ref, notiz))
+                c.commit(); log_abruf(me, 'Bericht freigegeben an ' + ', '.join(an), probe); return self.send(200, {'ok': True, 'n': len(an)})
+            if p == '/x/api/share/gelesen':
+                c.execute('update share set gelesen=1 where id=?', (int(b.get('id') or 0),)); c.commit(); return self.send(200, {'ok': True})
             if p == '/x/api/prefs':
                 allowed = {k: b.get(k) for k in ('email', 'betreff', 'text', 'ereignisse', 'aktiv', 'betreuer_id', 'kanal', 'sortierung', 'theme')}
                 c.execute('insert into prefs(user,data,updated) values(?,?,?) on conflict(user) do update set data=excluded.data,updated=excluded.updated', (me['user'], json.dumps(allowed, ensure_ascii=False), now))

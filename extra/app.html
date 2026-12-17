@@ -144,14 +144,14 @@ function curSort(){return STATE.sort||({unterwegs:'eingang',neu:'ergebnis',nachf
 function dayHead(d){if(!d)return 'ohne Datum';const t=new Date();t.setHours(0,0,0,0);const x=new Date(d+'T00:00');const diff=Math.round((t-x)/864e5);
   const w=x.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'2-digit'});return diff===0?'Heute · '+w:diff===1?'Gestern · '+w:w}
 function card(s){
-  const tags=[s.nachfassen?'<span class="tag bad">nachfassen</span>':'',s.stufe>=4?'<span class="tag ok">Ergebnis</span>':'',`<span class="tag">${esc(s.labor)}</span>`].join('');
+  const tags=[s.manuell&&s.manuell.length?'<span class="tag warn" title="manuell erfasst, Vier-Augen-freigegeben">✍️ manuell</span>':'',s.nachfassen?'<span class="tag bad">nachfassen</span>':'',s.stufe>=4?'<span class="tag ok">Ergebnis</span>':'',`<span class="tag">${esc(s.labor)}</span>`].join('');
   const open=s.portal?`onclick="go('#/analyse/${encodeURIComponent(s.portal.id)}/${encodeURIComponent(s.portal.sample)}/${encodeURIComponent(s.portal.lab)}')"`:'';
   return `<div class="card ${s.portal?'click':''}" ${open}>
    <div class="row"><div style="flex:1;min-width:0"><div class="ttl">${kname(s)} <span class="sub">· ${esc(s.behaelter||'')}</span></div>
    <div class="sub">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)} · Eingang ${fmt(s.eingang)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div><div>${tags}</div></div>
    ${s[SK[curSort()][0]]?`<div style="margin:6px 0 2px"><span class="tag ok">${SK[curSort()][1]} ${fmt(s[SK[curSort()][0]])}</span>${s.berichtsdatum&&curSort()!=='ergebnis'?` <span class="tag">Ergebnis ${fmt(s.berichtsdatum)}</span>`:''}</div>`:''}
    ${trackBar(s)}<div class="msg">${s.kw?('Ergebnis von '+esc(s.werte_labor||'K&W/NESLab')+' ist da ('+(s.bericht?'Prüfbericht '+esc(s.bericht)+' ':'Ergebnisübersicht ')+'vom '+fmt(s.berichtsdatum)+').'):statusText(s)}</div>
-   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button> <button class="btn sm ghost" onclick="event.stopPropagation();go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈 Verlauf</button></div>`:''}
+   ${s.kw?`<div class="sub" style="margin-top:8px;line-height:1.7">${['pH-Wert','Trockenrückstand (105°C)','organische Trockensubstanz (550°C)','Essigsäure','Propionsäure','iso-Buttersäure','Eisen (Fe)','Cobalt (Co)','Nickel (Ni)'].filter(k=>s.kw[k]).map(k=>`<span class="tag">${esc(k.split(' (')[0])}: <b>${esc(s.kw[k][0])}</b> ${esc(s.kw[k][1])}</span>`).join(' ')}</div><div style="margin-top:10px"><a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📄 SaM-Auswertung (PDF)</a> <button class="btn sm" onclick="event.stopPropagation();sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button> <button class="btn sm ghost" onclick="event.stopPropagation();go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈 Verlauf</button> <button class="btn sm ghost" onclick="event.stopPropagation();shareSheet('${esc(s.probe)}',{t:'kw',probe:'${esc(s.probe)}',kunde:'${esc(s.kunde_name||s.kunde_text||s.kunde||'').replace(/'/g,'')}'})">👥 Freigeben</button></div>`:''}
    ${s.nachfassen?`<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn call sm" href="tel:${PHONE.replace(/\s/g,'')}" onclick="event.stopPropagation()">📞 Guntis anrufen</a><span class="sub" style="align-self:center">Auftrag ${esc(s.auftrag||'')}</span></div>`:''}
   </div>`;
 }
@@ -248,7 +248,7 @@ async function analyse(id,sample,lab){
    <button class="btn ghost sm" onclick="history.back()">← zurück</button>
    <div style="margin:12px 0 10px"><div class="ttl" style="font-size:20px">${esc(doc.label||doc.customer_key)}</div><div class="sub">${esc(doc.customer_key)} · ${esc(doc.plant_label||'')} · ${esc(doc.point_label||'')} · Probe ${esc(doc.external_sample_id||'')} · Bericht ${esc(doc.source_report_no||'')} vom ${fmt(doc.report_date)}</div></div>
    <div class="ampel ${ev.state}"><div class="lights"><div class="l r"></div><div class="l y"></div><div class="l g"></div></div><div><b>${label}</b>${esc(sub)}</div></div>
-   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/x/api/pdf?${q}" target="_blank" rel="noopener">📄 PDF-Bericht</a><button class="btn" onclick="sharePdf('/x/api/pdf?${q}','SaM-Auswertung_${esc(doc.external_sample_id||sample)}.pdf')">📲 Teilen (WhatsApp …)</button><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn" onclick="go('#/verlauf/db/${encodeURIComponent(id)}/${encodeURIComponent(sample)}/${encodeURIComponent(lab)}')">📈 Verlauf</button><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><a class="btn" href="/x/api/pdf?${q}" target="_blank" rel="noopener">📄 PDF-Bericht</a><button class="btn" onclick="sharePdf('/x/api/pdf?${q}','SaM-Auswertung_${esc(doc.external_sample_id||sample)}.pdf')">📲 Teilen (WhatsApp …)</button><a class="btn ghost" href="/api/original?${q}" target="_blank" rel="noopener">Original</a><button class="btn ghost" onclick="shareSheet('${esc(doc.external_sample_id||sample)}',{t:'db',id:'${esc(id)}',sample:'${esc(sample)}',lab:'${esc(lab)}',kunde:'${esc(doc.label||doc.customer_key||'').replace(/'/g,'')}'})">👥 Kollegen freigeben</button><button class="btn" onclick="go('#/verlauf/db/${encodeURIComponent(id)}/${encodeURIComponent(sample)}/${encodeURIComponent(lab)}')">📈 Verlauf</button><button class="btn ghost" onclick="assignSheet('${esc(doc.customer_key)}')">Kunde zuordnen</button></div>
    <div class="card"><table><thead><tr><th>Parameter</th><th>Wert</th><th>Einheit</th><th>Bezug</th></tr></thead><tbody>
    ${res.map(r=>{const s=hitIdx.get(r);return `<tr class="${s==='rot'?'hit-r':s==='gelb'?'hit-y':''}"><td>${esc(r.parameter_raw)}</td><td class="v">${esc(r.raw)}</td><td>${esc(r.unit_raw||'')}</td><td class="sub">${esc(r.basis||'')}</td></tr>`}).join('')}
    </tbody></table></div>
@@ -325,6 +325,26 @@ async function verlauf(q){
    </tbody></table></div>
    ${R.some(r=>r.archiv)?'<p class="sub"><b>Grau/kursiv = Archivwerte</b> aus der Datenübernahme, noch nicht vom Labor geprüft (Vier-Augen-Freigabe offen). Nur zur Orientierung, nicht für Kundenberichte.</p>':''}<p class="sub">Grundlage: freigegebene Laborwerte im Portal. „&lt;“-Werte bleiben so stehen, leere Felder heißen „nicht gemessen“, nicht 0.</p></div>`;
 }
+// ---- Berichte an Kollegen freigeben ----
+let SH=null;
+async function loadShares(){try{SH=await j('/x/api/shares')}catch(e){SH={an_mich:[],von_mir:[],kollegen:[]}}const n=SH.an_mich.filter(x=>!x.gelesen).length;if(n){$('#bellDot').style.display='';const c=document.getElementById('shCnt');if(c)c.innerHTML='<span class="tag bad">'+n+' neu</span>'}return SH}
+async function shareSheet(probe,ref){if(!SH)await loadShares();
+  sheet(`<h3 style="margin-top:0">👥 Bericht ${esc(probe)} freigeben</h3><p class="sub">${esc(ref.kunde||'')} – die Kolleg:innen sehen den Bericht danach unter „Mit mir geteilt“ (mit PDF und Verlauf). Es wird keine Mail verschickt.</p>
+   <div class="fld"><input id="shQ" placeholder="Name suchen …" oninput="document.querySelectorAll('#shL label').forEach(l=>l.style.display=l.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')"></div>
+   <div id="shL" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px">${SH.kollegen.filter(k=>k.id!==ME.user).map(k=>`<label style="display:block;padding:5px 4px"><input type="checkbox" value="${esc(k.id)}"> ${esc(k.name)}</label>`).join('')}</div>
+   <div class="fld" style="margin-top:10px"><textarea id="shN" rows="2" placeholder="Notiz (optional), z. B. „Schau mal auf FOS/TAC“"></textarea></div>
+   <button class="btn" id="shB">Freigeben</button>`);
+  $('#shB').onclick=async()=>{const an=[...document.querySelectorAll('#shL input:checked')].map(i=>i.value);if(!an.length){toast('Bitte mindestens eine Person wählen');return}
+    try{await post('/x/api/share',{an,probe,ref,notiz:$('#shN').value});closeSheet();toast('Freigegeben an '+an.length+' Person'+(an.length>1?'en':'')+' ✓');SH=null}catch(e){toast('Fehler: '+e.message)}}}
+async function geteilt(){nav('mehr');await loadShares();
+  const open=x=>{let r={};try{r=JSON.parse(x.ref||'{}')}catch(e){}
+    return r.t==='db'?`<a class="btn sm" href="#/analyse/${encodeURIComponent(r.id)}/${encodeURIComponent(r.sample)}/${encodeURIComponent(r.lab)}" onclick="post('/x/api/share/gelesen',{id:${x.id}})">Öffnen</a>`
+     :`<a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(x.probe)}" target="_blank" onclick="post('/x/api/share/gelesen',{id:${x.id}})">📄 PDF</a> <a class="btn sm ghost" href="#/verlauf/t/${encodeURIComponent(x.probe)}">📈 Verlauf</a>`};
+  const kd=x=>{try{return JSON.parse(x.ref||'{}').kunde||''}catch(e){return ''}};
+  V().innerHTML=`<div class="hero"><h1>👥 Mit mir geteilt</h1><p>Berichte, die Kolleg:innen für dich freigegeben haben.</p></div><div class="wrap">
+   ${SH.an_mich.length?SH.an_mich.map(x=>`<div class="card"><div class="row"><div style="flex:1"><div class="ttl">${esc(kd(x)||x.probe)} ${x.gelesen?'':'<span class="tag bad">neu</span>'}</div><div class="sub">Probe ${esc(x.probe)} · von <b>${esc(x.von_name)}</b> · ${new Date(x.ts).toLocaleString('de-DE')}</div>${x.notiz?`<div class="msg">„${esc(x.notiz)}“</div>`:''}</div><div>${open(x)}</div></div></div>`).join(''):'<div class="empty">Noch nichts mit dir geteilt.</div>'}
+   <div class="dayh">Von mir freigegeben <span class="sub">· ${SH.von_mir.length}</span></div>
+   ${SH.von_mir.length?`<div class="card">${SH.von_mir.map(x=>`<div class="sub" style="padding:4px 0">${new Date(x.ts).toLocaleString('de-DE')} · ${esc(kd(x)||x.probe)} (${esc(x.probe)}) → ${esc((SH.kollegen.find(k=>k.id===x.an)||{}).name||x.an)} ${x.gelesen?'· ✓ angesehen':''}</div>`).join('')}</div>`:'<div class="empty">Noch nichts freigegeben.</div>'}</div>`}
 // ---- Laborbereich ----
 let LB={lab:''};
 function plaus(s){const out=[];if(!s.kw)return out;const g=n=>{const e=Object.entries(s.kw).find(([k])=>k.toLowerCase().startsWith(n));return e?{v:num(e[1][0]),u:e[1][1],k:e[0]}:null};
@@ -361,9 +381,31 @@ async function labor(){
    <div class="dayh" id="lb-wart">📨 Labor hat gemeldet – Werte noch nicht im Portal <span class="sub">· ${warten.length}</span></div>${tbl(warten,60)}
    <div class="dayh">🧩 Kunde noch nicht zugeordnet <span class="sub">· ${ohneK.length}</span></div>${tbl(ohneK,40)}
    <div class="dayh">✉️ Postfach-Eingänge ohne Probennummer <span class="sub">· ${unkl.length}</span></div>${unkl.length?`<div class="card">${unkl.map(s=>`<div class="sub" style="padding:4px 0">${fmt(s.eingang)} · ${esc(s.labor)} · ${esc(s.betreff||s.behaelter||'')}</div>`).join('')}</div>`:'<div class="empty">Keine.</div>'}
+   ${ME.labor?`<div class="dayh" id="lb-man">✍️ Werte manuell erfassen / korrigieren</div><div class="card" id="manBox"><div class="sub">lädt …</div></div>`:''}
    <div class="card"><div class="ttl">✅ Vier-Augen-Freigabe</div><div class="sub">Kommt als Nächstes: Bericht prüfen → kommentieren → zweite Person gibt frei. Grundsatz: Das System unterstützt, der Mensch entscheidet. Fehlende oder nicht bewertbare Daten sind grau, nie grün.</div></div>
    </div>`;
+  if(ME.labor)manBox();
 }
+async function manBox(){let d;try{d=await j('/x/api/manuell')}catch(e){return}
+  const E=d.eintraege||[],ent=E.filter(x=>x.status==='entwurf'),fr=E.filter(x=>x.status==='freigegeben').slice(0,30);
+  const FEL=['kunde','kunde_text','behaelter','art','status','probenahme','eingang','berichtsdatum','bericht'];
+  $('#manBox').innerHTML=`<div class="sub" style="margin-bottom:8px">Für Simone, Manuel, Daniel Tödter und Guntis. Jede Eingabe braucht einen Grund und wird erst wirksam, wenn eine <b>zweite Person</b> sie freigibt. Originalberichte bleiben unverändert; manuelle Werte sind im Portal als „✍️ manuell“ gekennzeichnet.</div>
+   <div class="grid2"><div class="fld"><label>Probe (Nummer)</label><input id="mP" list="mPL" placeholder="z. B. 26-157319-01"><datalist id="mPL">${TR.proben.filter(s=>s.probe!=='–').slice(0,1500).map(s=>`<option value="${esc(s.probe)}">${esc((s.kunde_name||s.kunde_text||'')+' · '+(s.behaelter||'')+' · '+s.labor)}</option>`).join('')}</datalist></div>
+   <div class="fld"><label>Was?</label><select id="mA" onchange="document.getElementById('mFW').style.display=this.value==='wert'?'':'none';document.getElementById('mFF').style.display=this.value==='feld'?'':'none'"><option value="wert">Messwert erfassen / korrigieren</option><option value="feld">Angabe ändern (Kunde, Behälter, Status, Datum …)</option></select></div></div>
+   <div class="grid2" id="mFW"><div class="fld"><label>Parameter</label><input id="mPa" placeholder="z. B. FOS/TAC, pH-Wert, Essigsäure"></div><div class="fld"><label>Einheit</label><input id="mE" placeholder="z. B. mg/l FM, %, –"></div></div>
+   <div class="fld" id="mFF" style="display:none"><label>Feld</label><select id="mF">${FEL.map(f=>`<option>${f}</option>`).join('')}</select></div>
+   <div class="grid2"><div class="fld"><label>Neuer Wert (roh, „<“ bleibt so)</label><input id="mW"></div><div class="fld"><label>Labor</label><input id="mL" placeholder="ALS / LKS / K&W …"></div></div>
+   <div class="fld"><label>Grund / Quelle</label><input id="mG" placeholder="z. B. Laborblatt vom 16.12., Tippfehler im Bericht korrigiert"></div>
+   <button class="btn" onclick="manSave()">Als Entwurf speichern</button>
+   <div class="dayh">Wartet auf zweite Freigabe <span class="sub">· ${ent.length}</span></div>
+   ${ent.map(x=>`<div class="sub" style="padding:6px 0;border-bottom:1px solid var(--line)"><b>${esc(x.probe)}</b> · ${esc(x.feld)} = <b>${esc(x.wert)}</b> ${esc(x.einheit||'')} ${x.labor?'('+esc(x.labor)+')':''} · ${esc(x.grund)} · von ${esc(x.user)}
+     ${x.user!==d.ich?`<button class="btn sm" onclick="post('/x/api/manuell/freigabe',{id:${x.id}}).then(()=>{toast('Freigegeben ✓');TR=null;labor()}).catch(e=>toast('Fehler '+e.message))">Freigeben</button>`:'<span class="tag">eigene Eingabe – zweite Person gibt frei</span>'} <button class="btn sm ghost" onclick="post('/x/api/manuell/verwerfen',{id:${x.id}}).then(()=>labor())">Verwerfen</button></div>`).join('')||'<div class="sub">Keine offenen Entwürfe.</div>'}
+   <div class="dayh">Zuletzt freigegeben</div>${fr.map(x=>`<div class="sub" style="padding:3px 0">${esc(x.probe)} · ${esc(x.feld)} = ${esc(x.wert)} ${esc(x.einheit||'')} · ${esc(x.user)} → frei: ${esc(x.freigabe_user)} (${new Date(x.freigabe_ts).toLocaleString('de-DE')})</div>`).join('')||'<div class="sub">–</div>'}`;
+  const P=document.getElementById('mP');P.onchange=()=>{const s=TR.proben.find(x=>x.probe===P.value);if(s)document.getElementById('mL').value=s.werte_labor||s.labor||''};
+}
+async function manSave(){const art=$('#mA').value;const b={probe:$('#mP').value.trim(),art,feld:art==='wert'?$('#mPa').value.trim():$('#mF').value,wert:$('#mW').value,einheit:$('#mE').value,labor:$('#mL').value,grund:$('#mG').value.trim()};
+  if(!b.probe||!b.feld||!b.grund){toast('Probe, Parameter/Feld und Grund bitte ausfüllen');return}
+  try{await post('/x/api/manuell',b);toast('Entwurf gespeichert – jetzt zweite Person freigeben lassen');labor()}catch(e){toast('Fehler: '+e.message)}}
 // ---- Abrufprotokoll ----
 async function abrufe(){nav('mehr');V().innerHTML='<div class="wrap"><div class="skel"></div></div>';
   let d;try{d=await j('/x/api/abrufe')}catch(e){V().innerHTML='<div class="wrap"><div class="empty">Nur für die Führung sichtbar.</div></div>';return}
@@ -425,9 +467,10 @@ function fuShow(t,P){document.getElementById('fuL').innerHTML=`<div class="dayh"
 // ---- Mehr ----
 function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
   ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
+  <div class="card click" onclick="go('#/geteilt')"><div class="ttl">👥 Mit mir geteilt <span id="shCnt"></span></div><div class="sub">Berichte, die Kolleg:innen für dich freigegeben haben – und was du geteilt hast</div></div>
   <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
   ${ME.fuehrung?`<div class="card click" onclick="go('#/fuehrung')"><div class="ttl">📊 Analytik-Übersicht (Führung)</div><div class="sub">Volumen, Durchlaufzeiten, Auffälligkeiten, Vertriebschancen – zum Klicken und Filtern</div></div><div class="card click" onclick="go('#/abrufe')"><div class="ttl">🧾 Abrufprotokoll</div><div class="sub">Wer hat wann was im Portal angesehen oder heruntergeladen</div></div>`:''}
-  ${['a1-admin','a1-management','a1-qm'].includes(ME.role)?`<div class="card click" onclick="go('#/labor')"><div class="ttl">🧪 Laborbereich</div><div class="sub">Für das Laborteam: Eingang, offene Ergebnisse, Zuordnung, Lücken je Labor</div></div>`:''}
+  ${(ME.labor||['a1-admin','a1-management','a1-qm'].includes(ME.role))?`<div class="card click" onclick="go('#/labor')"><div class="ttl">🧪 Laborbereich</div><div class="sub">Für das Laborteam: Eingang, offene Ergebnisse, Zuordnung, Lücken je Labor</div></div>`:''}
   <div class="card click" onclick="home('alle');go('#/')"><div class="ttl">📦 Alle Proben</div><div class="sub">Komplette Liste inklusive erledigter</div></div>
   <div class="card click" onclick="location.href='/klassisch'"><div class="ttl">📈 Klassische Ansicht</div><div class="sub">Kunde → Anlage → Probenahmestelle, Verlauf und Trends</div></div>
   ${ME.role==='a1-admin'?`<div class="card click" onclick="location.href='/admin/zugaenge/'"><div class="ttl">🗝️ Zugänge verteilen</div><div class="sub">Nur für dich sichtbar</div></div>`:''}
@@ -440,6 +483,7 @@ async function route(){
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
+   if(h==='#/geteilt')return geteilt();
    if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
    if(h==='#/benachrichtigungen')return notif();if(h==='#/suche')return suche();
@@ -455,6 +499,7 @@ async function route(){
   if(ME.search)$('#bSearch').style.display='';if(ME.role==='a1-admin')$('#bAdmin').style.display='';
   if(!(ME.prefs&&ME.prefs.email))$('#bellDot').style.display='';
   try{OWNERS=await j('/x/api/owners')}catch(e){}
+  loadShares();
   if(ME.prefs&&ME.prefs.betreuer_id)STATE.owner=ME.prefs.betreuer_id;
   window.addEventListener('hashchange',route);route();
 })();
