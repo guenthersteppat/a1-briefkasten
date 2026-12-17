@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Read-only: prüft Archiv-Endpunkte über den Socket. Mode: status
+set -u
+ls -l /var/lib/a1-archiv/ 2>&1
+S=/run/a1-extra/extra.sock; H='-H Remote-User:guntis -H Remote-Groups:a1-admin'
+curl -s --unix-socket $S $H http://x/x/api/archiv/uebersicht | python3 -c "import json,sys;d=json.load(sys.stdin);print('kunden',len(d.get('kunden',[])),'summe',sum(k['summe'] for k in d.get('kunden',[])),d.get('error'))"
+curl -s --unix-socket $S $H 'http://x/x/api/verlauf?probe=25-174368-01' | python3 -c "import json,sys;d=json.load(sys.stdin);r=d.get('rows') or d.get('verlauf') or [];print('verlauf rows',len(r),[(x.get('datum'),x.get('labor')) for x in r[:5]], [k for k in d][:6])"
+curl -s --unix-socket $S $H 'http://x/x/api/archiv/stichprobe?kunde=12842&jahr=2023' | python3 -c "import json,sys;d=json.load(sys.stdin);p=d.get('proben',[]);print('stichprobe',len(p),[(x['probe'],x['datum'],len(x['werte'])) for x in p])"
+curl -s --unix-socket $S $H http://x/x/api/tracking | python3 -c "import json,sys;d=json.load(sys.stdin);print('bestand',d.get('bestand'))"
+echo ARCHIVTEST DONE

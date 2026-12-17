@@ -62,6 +62,11 @@ RestrictAddressFamilies=AF_UNIX
 [Install]
 WantedBy=multi-user.target
 UNIT
+  SNAP=$(ls -t /srv/a1drop/incoming/*.sqlite 2>/dev/null | head -1)
+  if [ -n "$SNAP" ]; then install -d -m 0750 -o root -g a1extra /var/lib/a1-archiv
+    if [ ! -f /var/lib/a1-archiv/archiv.sqlite ] || [ "$SNAP" -nt /var/lib/a1-archiv/archiv.sqlite ]; then
+      sqlite3 "$SNAP" ".backup /var/lib/a1-archiv/archiv.tmp" 2>/dev/null || cp "$SNAP" /var/lib/a1-archiv/archiv.tmp
+      chown root:a1extra /var/lib/a1-archiv/archiv.tmp; chmod 0640 /var/lib/a1-archiv/archiv.tmp; mv /var/lib/a1-archiv/archiv.tmp /var/lib/a1-archiv/archiv.sqlite; echo "archiv kopie aktualisiert"; fi; fi
   systemctl daemon-reload; systemctl enable a1-extra >/dev/null 2>&1; systemctl restart a1-extra; sleep 3
   systemctl is-active --quiet a1-extra || { echo "EXTRA NOT ACTIVE"; journalctl -u a1-extra -n 8 --no-pager -o cat; exit 2; }
   python3 - "$CADDY" "$PERSIST" <<'PY'

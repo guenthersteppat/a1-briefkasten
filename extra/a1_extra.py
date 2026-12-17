@@ -52,6 +52,7 @@ def db():
     CREATE TABLE IF NOT EXISTS anfrage(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, probe TEXT, typ TEXT, text TEXT, status TEXT DEFAULT 'offen', erledigt_user TEXT, erledigt_ts TEXT);
     CREATE TABLE IF NOT EXISTS erreich_regel(user TEXT PRIMARY KEY, regel TEXT, telefon TEXT, ts TEXT);
     CREATE TABLE IF NOT EXISTS erreich_ausn(id INTEGER PRIMARY KEY, user TEXT, von TEXT, bis TEXT, art TEXT, zeit_von TEXT, zeit_bis TEXT, notiz TEXT, ts TEXT);
+    CREATE TABLE IF NOT EXISTS archiv_freigabe(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, scope_typ TEXT, scope TEXT, notiz TEXT, status TEXT DEFAULT 'vorgeschlagen', freigabe_user TEXT, freigabe_ts TEXT);
     CREATE TABLE IF NOT EXISTS share(id INTEGER PRIMARY KEY, ts TEXT, von TEXT, an TEXT, probe TEXT, ref TEXT, notiz TEXT, gelesen INTEGER DEFAULT 0);
     ''')
     if c.execute('select count(*) from forum').fetchone()[0] == 0:
@@ -162,9 +163,9 @@ def build_tracking(owner_filter):
     except Exception: pass
     try:
         import glob
-        sn = sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime)
+        sn = (['/var/lib/a1-archiv/archiv.sqlite'] if os.path.exists('/var/lib/a1-archiv/archiv.sqlite') else sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime))
         if sn:
-            c = sqlite3.connect('file:' + sn[-1] + '?mode=ro', uri=True)
+            c = sqlite3.connect('file:' + sn[-1] + '?mode=ro&immutable=1', uri=True)
             bestand['archiv'] = c.execute('select count(*) from sample').fetchone()[0]; c.close()
     except Exception: pass
     return {'quelle': t.get('quelle'), 'erstellt': t.get('erstellt'), 'proben': out, 'bestand': bestand}
@@ -220,15 +221,57 @@ def nbk(x):
     x = x.replace('hauptfermenter', 'hf').replace('nachgärer', 'ng').replace('nachgaerer', 'ng').replace('fermenter', 'f').replace('digestor', 'd')
     x = re.sub(r'^s?\d{5}', '', x.strip()); return re.sub(r'[^a-z0-9]', '', x)
 
+
+def archiv_frei_set():
+    try:
+        c = db(); rows = c.execute("select scope_typ, scope from archiv_freigabe where status='freigegeben'").fetchall(); c.close()
+        return {(r['scope_typ'], r['scope']) for r in rows}
+    except Exception: return set()
+
+def archiv_ist_frei(fs, ck, dt):
+    y = str(dt or '')[:4]
+    return ('kunde', str(ck)) in fs or ('kunde_jahr', f'{ck}|{y}') in fs
+
+_AOV = {'t': 0, 'data': None}
+def archiv_uebersicht():
+    import glob
+    if _AOV['data'] is not None and time.time() - _AOV['t'] < 3600: return _AOV['data']
+    snaps = (['/var/lib/a1-archiv/archiv.sqlite'] if os.path.exists('/var/lib/a1-archiv/archiv.sqlite') else sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime))
+    if not snaps: return {}
+    s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro&immutable=1', uri=True); s.row_factory = sqlite3.Row
+    out = {}
+    for r in s.execute("select d.customer_key ck, substr(coalesce(d.report_date,''),1,4) y, count(*) n from sample sm join document d on d.source_id=sm.source_document_id group by 1,2"):
+        ck = str(r['ck'] or '')
+        if not ck: continue
+        out.setdefault(ck, {})[r['y'] or '?'] = r['n']
+    s.close(); _AOV.update(t=time.time(), data=out); return out
+
+def archiv_stichprobe(ck, jahr, n=5):
+    import glob
+    snaps = (['/var/lib/a1-archiv/archiv.sqlite'] if os.path.exists('/var/lib/a1-archiv/archiv.sqlite') else sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime))
+    if not snaps: return []
+    s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro&immutable=1', uri=True); s.row_factory = sqlite3.Row
+    rc = [r[1] for r in s.execute('pragma table_info(result)')]
+    q = "select sm.sample_id sid, sm.source_document_id doc, d.sample_label sl, sm.external_sample_id ex, d.report_date rd, d.family fam, d.name dn from sample sm join document d on d.source_id=sm.source_document_id where d.customer_key=?"
+    par = [ck]
+    if jahr and jahr != '?': q += " and substr(coalesce(d.report_date,''),1,4)=?"; par.append(jahr)
+    q += " order by random() limit ?"; par.append(n)
+    out = []
+    for r in s.execute(q, par):
+        if 'source_document_id' in rc: w = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=? and source_document_id=? limit 40', (r['sid'], r['doc'])).fetchall()
+        else: w = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=? limit 40', (r['sid'],)).fetchall()
+        out.append({'probe': r['ex'], 'stelle': r['sl'], 'datum': r['rd'], 'labor': r['fam'], 'dokument': r['dn'], 'werte': [{'p': x['parameter_raw'], 'v': x['raw'], 'u': x['unit_raw'] or ''} for x in w]})
+    s.close(); return out
+
 _ARCH = {'t': 0, 'idx': None}
 def archive_rows(kunde, stelle, have):
     """Archiv-Snapshot (nicht freigegeben) – nur interne Verlaufsansicht, nie im Kunden-PDF."""
     import glob
     try:
-        snaps = sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime)
+        snaps = (['/var/lib/a1-archiv/archiv.sqlite'] if os.path.exists('/var/lib/a1-archiv/archiv.sqlite') else sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime))
         if not snaps: return []
         if _ARCH['idx'] is None or time.time() - _ARCH['t'] > 3600:
-            s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro', uri=True); s.row_factory = sqlite3.Row
+            s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro&immutable=1', uri=True); s.row_factory = sqlite3.Row
             rcols = [r[1] for r in s.execute('pragma table_info(result)')]
             idx = {}
             for r in s.execute("select sm.sample_id sid, sm.source_document_id doc, d.customer_key ck, d.sample_label sl, sm.external_sample_id ex, coalesce(sm.sampled_at,d.sampled_at,d.report_date) dt, d.family fam from sample sm join document d on d.source_id=sm.source_document_id"):
@@ -238,8 +281,8 @@ def archive_rows(kunde, stelle, have):
         rows = [r for r in rows if r['ex'] not in have]
         rows.sort(key=lambda r: r['dt'] or '', reverse=True)
         if not rows: return []
-        s = sqlite3.connect('file:' + _ARCH['snap'] + '?mode=ro', uri=True); s.row_factory = sqlite3.Row
-        rc = _ARCH['rcols']; out = []
+        s = sqlite3.connect('file:' + _ARCH['snap'] + '?mode=ro&immutable=1', uri=True); s.row_factory = sqlite3.Row
+        rc = _ARCH['rcols']; out = []; fs = archiv_frei_set()
         try:
             for r in rows[:15]:
                 if 'sample_id' in rc and 'source_document_id' in rc:
@@ -248,7 +291,9 @@ def archive_rows(kunde, stelle, have):
                     q = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=?', (r['sid'],))
                 else: continue
                 w = [{'p': x['parameter_raw'], 'v': x['raw'], 'u': x['unit_raw'] or ''} for x in q]
-                if w: out.append({'datum': r['dt'], 'labor': (r['fam'] or 'Archiv') + ' · Archiv (ungeprüft)', 'probe': r['ex'], 'archiv': True, 'werte': w})
+                if w:
+                    frei = archiv_ist_frei(fs, kunde, r['dt'])
+                    out.append({'datum': r['dt'], 'labor': (r['fam'] or 'Archiv') + (' · Archiv (Labor-freigegeben)' if frei else ' · Archiv (ungeprüft)'), 'probe': r['ex'], 'archiv': not frei, 'archiv_frei': frei, 'werte': w})
         finally: s.close()
         return out
     except Exception as e:
@@ -312,6 +357,17 @@ class H(BaseHTTPRequestHandler):
                 try: d = json.loads(f.read_text(encoding='utf-8'))
                 except Exception: d = {}
                 return self.send(200, {'tenant': d.get('tenant', ''), 'client_id': d.get('client_id', ''), 'secret_gesetzt': bool(d.get('secret')), 'stand': d.get('ts', '')})
+            if p == '/x/api/archiv/uebersicht':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                ov = archiv_uebersicht()
+                c = db(); fr = [dict(r) for r in c.execute('select * from archiv_freigabe order by ts desc limit 500')]; c.close()
+                names = {}
+                kunden = sorted(({'kunde': k, 'name': names.get(k, ''), 'jahre': v, 'summe': sum(v.values())} for k, v in ov.items()), key=lambda x: -x['summe'])
+                return self.send(200, {'kunden': kunden, 'freigaben': fr, 'ich': me['user']})
+            if p == '/x/api/archiv/stichprobe':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                log_abruf(me, 'Archiv-Stichprobe', g('kunde') + ' ' + g('jahr'))
+                return self.send(200, {'proben': archiv_stichprobe(g('kunde'), g('jahr'))})
             if p == '/x/api/befunde':
                 c = db(); rows = [dict(r) for r in c.execute('select * from befund order by ts')]; c.close()
                 last = {}
@@ -522,6 +578,24 @@ class H(BaseHTTPRequestHandler):
                 d['ts'] = now; d['von'] = me['user']
                 f.write_text(json.dumps(d), encoding='utf-8'); os.chmod(f, 0o600)
                 log_abruf(me, 'MS-Login-Daten hinterlegt', ''); return self.send(200, {'ok': True, 'secret_gesetzt': bool(d.get('secret'))})
+            if p == '/x/api/archiv/vorschlag':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                st = str(b.get('scope_typ') or ''); sc = str(b.get('scope') or '')[:40]
+                if st not in ('kunde', 'kunde_jahr') or not re.fullmatch(r'[0-9A-Za-z|?-]{1,40}', sc): return self.send(400, {'error': 'Umfang ungültig'})
+                if not str(b.get('notiz') or '').strip(): return self.send(400, {'error': 'Bitte kurz notieren, was stichprobenhaft geprüft wurde'})
+                c.execute('insert into archiv_freigabe(ts,user,scope_typ,scope,notiz) values(?,?,?,?,?)', (now, me['user'], st, sc, str(b.get('notiz'))[:500]))
+                c.commit(); log_abruf(me, 'Archiv-Freigabe vorgeschlagen', st + ':' + sc); return self.send(200, {'ok': True})
+            if p == '/x/api/archiv/freigabe':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                r = c.execute('select * from archiv_freigabe where id=?', (int(b.get('id') or 0),)).fetchone()
+                if not r or r['status'] != 'vorgeschlagen': return self.send(400, {'error': 'nicht offen'})
+                if r['user'] == me['user']: return self.send(400, {'error': 'Vier-Augen-Prinzip: Freigabe durch eine zweite Person'})
+                c.execute("update archiv_freigabe set status='freigegeben', freigabe_user=?, freigabe_ts=? where id=?", (me['user'], now, r['id'])); c.commit()
+                log_abruf(me, 'Archiv freigegeben', r['scope_typ'] + ':' + r['scope']); return self.send(200, {'ok': True})
+            if p == '/x/api/archiv/verwerfen':
+                if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
+                c.execute("update archiv_freigabe set status='verworfen', freigabe_user=?, freigabe_ts=? where id=? and status in ('vorgeschlagen','freigegeben')", (me['user'], now, int(b.get('id') or 0))); c.commit()
+                return self.send(200, {'ok': True})
             if p == '/x/api/befund':
                 if not is_labor(me): return self.send(403, {'error': 'nur Laborteam'})
                 st = str(b.get('status') or '')
