@@ -54,9 +54,9 @@ select,input,textarea{font:inherit;border:1px solid var(--line);border-radius:12
 .labels{display:flex;justify-content:space-between;font-size:10.5px;color:var(--mut);margin-top:8px}
 .labels span{flex:1;text-align:center}.labels span:first-child{text-align:left}.labels span:last-child{text-align:right}
 .msg{margin-top:8px;font-size:13px;color:var(--ink2)}
-.btn{border:0;border-radius:12px;padding:10px 14px;font-weight:700;background:var(--lime);color:var(--ink)}
+.btn{border:0;border-radius:10px;padding:8px 11px;font-size:14px;font-weight:700;background:var(--lime);color:var(--ink)}
 .btn.dark{background:var(--ink);color:#fff}.btn.ghost{background:#fff;border:1px solid var(--line);color:var(--ink2)}
-.btn.sm{padding:7px 10px;font-size:13px}
+.btn.sm{padding:5px 8px;font-size:12px;border-radius:8px}
 .call{background:var(--red);color:#fff}
 .empty{text-align:center;color:var(--mut);padding:40px 10px}
 .ampel{display:flex;gap:12px;align-items:center;padding:14px;border-radius:var(--r);color:#fff;margin-bottom:12px}
@@ -141,7 +141,7 @@ function statusText(s){
 function plain(s){const a=kwAmpel(s);const res=Object.entries(s.kw).map(([k,v])=>({parameter_raw:k,raw:v[0],unit_raw:v[1]}));const e=evaluate(res,null);
   const C={rot:['#d64545','🔴 Auffällig – bitte zeitnah mit dem Kunden sprechen'],gelb:['#e0b020','🟡 Beobachten – ein Wert liegt im Hinweisbereich'],gruen:['#7DB32A','🟢 Biologie im Rahmen – keine Auffälligkeiten'],grau:['#999','⚪ Keine Ampel – Futter-/Substratprobe oder zu wenige Fermenterwerte']}[a||'grau'];
   const why=a==='rot'||a==='gelb'?e.hits.map(h=>`${h.c.text_original} (gemessen ${h.r.raw} ${h.r.unit_raw||''})`).join(' · '):'';
-  return `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${C[0]}18;border-left:4px solid ${C[0]}"><b>${C[1]}</b>${why?`<div class="sub">${esc(why)}</div>`:''}${(window._BF||{})[s.probe]?`<div class="sub" style="margin-top:4px">Labor: ${bfChip(s.probe)}</div>`:''}<div class="sub"><a href="#/erklaert" onclick="event.stopPropagation()">Was bedeuten die Werte?</a></div></div>`}
+  return `<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:${C[0]}18;border-left:4px solid ${C[0]}"><b>${C[1]}</b>${why?`<div class="sub">${esc(why)}</div>`:''}${(window._BF||{})[s.probe]?`<div class="sub" style="margin-top:4px">Labor: ${bfChip(s.probe)}</div>`:''}${canErkl()?`<div class="sub"><a href="#/erklaert" onclick="event.stopPropagation()">Was bedeuten die Werte?</a></div>`:''}</div>`}
 function kname(s){const n=s.kunde_name||s.kunde_text;if(n)return esc(n);if(s.kunde)return 'Kunde '+esc(s.kunde)+' <span class="tag warn">Name fehlt</span>';return '<span class="tag warn">Kunde noch nicht zugeordnet</span>'}
 const SK={ergebnis:['berichtsdatum','Ergebnis'],eingang:['eingang','Labor-Eingang'],probenahme:['probenahme','Probenahme']};
 function curSort(){return STATE.sort||({unterwegs:'eingang',neu:'ergebnis',nachfassen:'eingang',alle:'ergebnis'}[STATE.tab]||'ergebnis')}
@@ -341,7 +341,8 @@ async function shareMany(){toastMsg('PDFs werden erstellt …');const files=[];
   try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:files.length+' SaM-Auswertungen'});return}}catch(e){if(e&&e.name==='AbortError')return}
   files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()});toastMsg(files.length+' PDFs heruntergeladen – jetzt gesammelt anhängen.')}
 // ---- Werte erklärt (für Vertrieb) ----
-function erklaert(){nav('mehr');V().innerHTML=`<div class="hero"><h1>📘 Was bedeuten die Werte?</h1><p>Kurz und ohne Fachchinesisch – für das Gespräch mit dem Kunden.</p></div><div class="wrap">
+function canErkl(){const t=((ME&&ME.user)||'')+' '+((ME&&ME.name)||'');return /steppat|guntis|wiens|boehmer|böhmer/i.test(t)}
+function erklaert(){if(!canErkl()){go('#/');return}nav('mehr');V().innerHTML=`<div class="hero"><h1>📘 Was bedeuten die Werte?</h1><p>Kurz und ohne Fachchinesisch – für das Gespräch mit dem Kunden.</p></div><div class="wrap">
  ${[['Ampel','🟢 alles im Rahmen · 🟡 beobachten · 🔴 zeitnah ansprechen · ⚪ nicht bewertbar. Grundlage sind die Meldekriterien von Bettina Frauz. Der Mensch entscheidet.'],
  ['FOS/TAC','Das wichtigste „Fieberthermometer“ des Fermenters: Verhältnis von Säuren zu Puffer. Niedrig = ruhig/unterfüttert, 0,3–0,5 = beobachten, über 0,5 = Gefahr der Übersäuerung.'],
  ['pH-Wert','Säuregrad. Normal etwa 7,3–8,0. Darunter droht Übersäuerung, darüber oft viel Ammoniak.'],
@@ -527,7 +528,7 @@ function fuShow(t,P){document.getElementById('fuL').innerHTML=`<div class="dayh"
 // ---- Mehr ----
 function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" style="font-size:20px;margin:6px 0">Mehr</div>
   ${ME.search?`<div class="card click" onclick="go('#/suche')"><div class="ttl">🔎 Suche</div><div class="sub">Alle Kunden, Berichte und Proben durchsuchen</div></div>`:''}
-  <div class="card click" onclick="go('#/erklaert')"><div class="ttl">📘 Was bedeuten die Werte?</div><div class="sub">FOS/TAC, pH, Säuren & Co. einfach erklärt</div></div>
+  ${canErkl()?`<div class="card click" onclick="go('#/erklaert')"><div class="ttl">📘 Was bedeuten die Werte?</div><div class="sub">FOS/TAC, pH, Säuren & Co. einfach erklärt</div></div>`:''}
   <div class="card click" onclick="go('#/geteilt')"><div class="ttl">👥 Mit mir geteilt <span id="shCnt"></span></div><div class="sub">Berichte, die Kolleg:innen für dich freigegeben haben – und was du geteilt hast</div></div>
   <div class="card click" onclick="go('#/benachrichtigungen')"><div class="ttl">🔔 Benachrichtigungen</div><div class="sub">Deine Mail – dein Betreff, dein Text</div></div>
   ${ME.fuehrung?`<div class="card click" onclick="go('#/fuehrung')"><div class="ttl">📊 Analytik-Übersicht (Führung)</div><div class="sub">Volumen, Durchlaufzeiten, Auffälligkeiten, Vertriebschancen – zum Klicken und Filtern</div></div><div class="card click" onclick="go('#/abrufe')"><div class="ttl">🧾 Abrufprotokoll</div><div class="sub">Wer hat wann was im Portal angesehen oder heruntergeladen</div></div>`:''}
