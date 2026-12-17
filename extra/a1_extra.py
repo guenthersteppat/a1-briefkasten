@@ -70,6 +70,9 @@ def owner_maps():
     _om_cache.update(t=_t.time(), v=v)
     return v
 
+# Gemeinsam betreute Kunden: kein eigener Benutzer, Kunde gehört beiden Betreuern
+MULTI_OWNER = {'stemmann-ropers': ('daniel-stemmann', 'philipp-ropers')}
+
 def _owner_maps():
     c = ro_approved()
     try:
@@ -81,6 +84,7 @@ def _owner_maps():
         owners = sorted({(r['owner_id'], r['owner_label']) for r in c.execute('select distinct owner_id,owner_label from pilot_customer_owner')}, key=lambda x: x[1] or '')
     finally:
         c.close()
+    owners = [o for o in owners if o[0] not in MULTI_OWNER]
     return own, lab, elig, owners
 
 def build_tracking(owner_filter):
@@ -93,8 +97,9 @@ def build_tracking(owner_filter):
             o = (kb[str(k)], next((b for a, b in owners_list if a == kb[str(k)]), kb[str(k)]))
         if s.get('betreuer_override'):
             o = (s['betreuer_override'], next((b for a, b in owners_list if a == s['betreuer_override']), s['betreuer_override']))
-        if owner_filter and o[0] != owner_filter:
+        if owner_filter and owner_filter not in MULTI_OWNER.get(o[0], (o[0],)):
             continue
+        if o[0] in MULTI_OWNER: o = ('+'.join(MULTI_OWNER[o[0]]), 'Daniel Stemmann / Philipp Ropers')
         st = s.get('status'); e = elig.get(s.get('probe'))
         if e or s.get('kw'): stage = 5
         elif st == 'freigegeben': stage = 4
