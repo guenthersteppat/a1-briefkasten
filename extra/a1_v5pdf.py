@@ -26,7 +26,7 @@ COLS = [
     ('nVS', '', ('Valeriansäure', 'n-Valeriansäure')),
     ('iCS', '', ('iso-Capronsäure',)),
     ('nCS', '', ('Capronsäure', 'n-Capronsäure')),
-    ('HAc-Äq', '', ('Essigsäureäquivalent',)),
+    ('HAc-Äq', '', ('Essigsäureäquivalent', 'Essigsäure-Äquivalent')),
 ]
 GROUPS = [('Basisbestimmung', 0, 5), ('TS/oTS', 5, 8), ('Säurespektrum', 8, 17)]
 SPUREN = [('Cobalt (Co)', 'Co'), ('Kupfer (Cu)', 'Cu'), ('Eisen (Fe)', 'Fe'), ('Mangan (Mn)', 'Mn'), ('Molybdän (Mo)', 'Mo'),
@@ -46,6 +46,9 @@ def fmt(raw):
     s = str(raw or '').strip()
     if not s:
         return ''
+    t = re.fullmatch(r'([<>]?)\s*(-?\d{1,3}(?:\.\d{3})+(?:,\d+)?)', s)
+    if t:  # deutsche Tausenderpunkte (z. B. 2.800 mg/l) – nicht als Dezimalzahl lesen
+        return s.replace(' ', '')
     m = re.fullmatch(r'([<>]?)\s*(-?\d+(?:[.,]\d+)?)', s)
     if not m:
         return s
@@ -92,9 +95,9 @@ HIST_ANY_LAB = False
 # Laborverweis per Nummer wie in den bisherigen SaM-Berichten. Aus, bis Simone die Nummern bestätigt hat.
 LAB_NUMBERS = True
 LAB_NO = {'A1': 1, 'A1-Analytik': 1, 'Wattrix': 2, 'LUFA Nord-West': 3, 'MT-Energie': 4, 'ALS': 5, 'Wessling': 5,
-          'K&W': 6, 'K&W/NESLab': 6, 'LKS': 7, 'T&B': 8, 'AGROLAB': 9, 'Agrolab': 9}
+          'K&W': 6, 'K&W/NESLab': 6, 'LKS': 7, 'T&B': 8, 'AGROLAB': 9, 'Agrolab': 9, 'BO': 10}
 LAB_LEGEND = ('1 = A1-Analytik GmbH; 2 = Wattrix Labor GmbH; 3 = LUFA Nord-West; 4 = MT-Energie GmbH; 5 = Wessling/ALS; '
-              '6 = K&W Natural Energy Services (NESLab); 7 = LKS; 8 = T&B; 9 = AGROLAB')
+              '6 = K&W Natural Energy Services (NESLab); 7 = LKS; 8 = T&B; 9 = AGROLAB; 10 = Biogasoptimierer GmbH')
 def lab_label(x):
     x = str(x or '')
     return str(LAB_NO.get(x, x)) if LAB_NUMBERS else x
@@ -141,7 +144,7 @@ SUB_GROUPS = [
     ('Nährstoffe Düngung (Gärrest/Wirtschaftsdünger)', ('stickstoff', 'ammonium', 'phosphor', 'kalium', 'magnesium', 'calcium', 'schwefel', 'natrium', 'p2o5', 'k2o')),
 ]
 FREMDLABOR = {'ALS': 'ALS Laboratory Group (vorm. Wessling)', 'LKS': 'LKS mbH Lichtenwalde (Futtermittel- und Bodenlabor)', 'K&W': 'K&W Natural Energy Services (NESLab)',
-              'K&W/NESLab': 'K&W Natural Energy Services (NESLab)', 'A1': 'A1-Analytik GmbH', 'AGROLAB': 'AGROLAB', 'LUFA Nord-West': 'LUFA Nord-West'}
+              'K&W/NESLab': 'K&W Natural Energy Services (NESLab)', 'A1': 'A1-Analytik GmbH', 'BO': 'Biogasoptimierer GmbH, Tarp', 'AGROLAB': 'AGROLAB', 'LUFA Nord-West': 'LUFA Nord-West'}
 
 
 def berichtsart(doc, cur):
