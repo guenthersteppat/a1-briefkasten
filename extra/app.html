@@ -75,7 +75,7 @@ td.v{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
 .warns li{margin:6px 0}
 .nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom));z-index:20}
-.nav a{text-decoration:none;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 10px;border-radius:12px}
+.nav a{text-decoration:none;font-size:11px;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 6px;border-radius:12px}
 .nav a.on{color:var(--ink);background:#eef3e6}
 .nav a span{font-size:20px}
 .foot{text-align:center;color:var(--mut);font-size:12px;margin:24px 0}
@@ -111,6 +111,7 @@ tr.hit-r td{background:#fde7e7}tr.hit-y td{background:#fff6dc}
   <a href="#/" data-n="home"><span>📦</span>Meine Proben</a>
   <a href="#/neu" data-n="neu"><span>✨</span>Neu da</a>
   <a href="#/nachfassen" data-n="nachfassen"><span>📞</span>Nachfassen</a>
+  <a href="#/kunden" data-n="kunden"><span>👥</span>Meine Kunden</a>
   <a href="#/mehr" data-n="mehr"><span>☰</span>Mehr</a>
 </nav>
 <div class="sheet" id="sheet" onclick="if(event.target===this)closeSheet()"><div class="in" id="sheetIn"></div></div>
@@ -627,7 +628,7 @@ function nav(n){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggl
 
 // ---- Kundenakte: alle Proben eines Kunden über alle Labore ----
 function nbB(b){return String(b||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/f\d{5}/g,'').replace(/^s?\d{5}/,'').replace(/hauptfermenter/g,'hf').replace(/nachgärer|nachgaerer/g,'ng').replace(/fermenter/g,'f').replace(/[^a-z0-9]/g,'')||'?'}
-async function kunde(nr){nav('');if(!TR)await loadTracking();
+async function kunde(nr){nav('kunden');if(!TR)await loadTracking();
  const P=TR.proben.filter(s=>String(s.kunde||'')===String(nr));
  if(!P.length){V().innerHTML=`<div class="wrap"><div class="empty">Zu Kunde ${esc(nr)} sind keine Proben sichtbar.</div></div>`;return}
  const name=(P.find(s=>s.kunde_name||s.kunde_text)||{});const nm=name.kunde_name||name.kunde_text||('Kunde '+nr);
@@ -654,14 +655,31 @@ async function kunde(nr){nav('');if(!TR)await loadTracking();
   <div class="dayh">Alle Proben</div><div class="card" style="overflow:auto"><table><thead><tr><th>Datum</th><th>Behälter</th><th>Labor</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>${P.length>60?`<div class="sub">… ${P.length-60} ältere</div>`:''}</div>
   <div class="sub" style="margin:8px 0 20px">Werte verschiedener Labore werden nicht miteinander verrechnet. Pfeile vergleichen nur mit dem vorigen Ergebnis desselben Behälters.</div>
   <button class="btn ghost" onclick="askLab('${esc((mitW[0]||P[0]).probe)}','${esc(nm).replace(/'/g,'')}')">✉️ Anfrage ans Labor zu diesem Kunden</button></div>`}
+
+// ---- Meine Kunden ----
+async function kunden(){nav('kunden');if(!TR)await loadTracking();
+ const M={};TR.proben.forEach(s=>{if(!s.kunde)return;const k=String(s.kunde);const o=M[k]=M[k]||{nr:k,name:'',n:0,off:0,last:null,lastD:'',bet:''};o.n++;if(s.kunde_name||s.kunde_text)o.name=o.name||s.kunde_name||s.kunde_text;if(s.betreuer)o.bet=s.betreuer;
+  if(!s.kw&&s.stufe<5&&!stale(s))o.off++;if(s.kw&&(s.berichtsdatum||'')>=o.lastD){o.lastD=s.berichtsdatum||'';o.last=s}});
+ const rank={rot:0,gelb:1,gruen:2,grau:3};
+ window._KU=Object.values(M).map(o=>({...o,a:o.last?kwAmpel(o.last)||'grau':'none'}));window._KUS=window._KUS||'akt';
+ V().innerHTML=`<div class="hero"><h1>👥 Meine Kunden</h1><p>${window._KU.length} Kunden · tippen für die Kundenakte mit allen Proben</p></div><div class="wrap">
+ <input id="kuQ" placeholder="Kunde suchen (Name oder Nummer)" oninput="kuDraw()" style="width:100%;margin-bottom:8px">
+ <div class="bar" style="margin-bottom:8px">${[['akt','Neueste Ergebnisse'],['amp','Auffällige zuerst'],['name','A–Z'],['off','Unterwegs']].map(([k,l])=>`<button class="chip ${window._KUS===k?'on':''}" onclick="window._KUS='${k}';kunden()">${l}</button>`).join(' ')}</div><div id="kuL"></div></div>`;
+ kuDraw()}
+function kuDraw(){const q=(document.getElementById('kuQ')||{}).value||'';const rank={rot:0,gelb:1,gruen:2,grau:3,none:4};
+ let L=window._KU.filter(o=>!q||o.nr.includes(q)||o.name.toLowerCase().includes(q.toLowerCase()));
+ const S=window._KUS;L.sort(S==='name'?(a,b)=>(a.name||a.nr).localeCompare(b.name||b.nr):S==='amp'?(a,b)=>rank[a.a]-rank[b.a]||b.lastD.localeCompare(a.lastD):S==='off'?(a,b)=>b.off-a.off||b.lastD.localeCompare(a.lastD):(a,b)=>b.lastD.localeCompare(a.lastD));
+ const col={rot:'#d64545',gelb:'#e0b020',gruen:'#7DB32A',grau:'#aaa',none:'transparent'};
+ document.getElementById('kuL').innerHTML=L.slice(0,150).map(o=>`<div class="card cc" style="border-left:5px solid ${col[o.a]}" onclick="go('#/kunde/${encodeURIComponent(o.nr)}')"><div class="row" style="align-items:center"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(o.name||'Kunde '+o.nr)}</div><div class="sub" style="font-size:12px">${esc(o.nr)} · ${o.n} Proben${o.lastD?' · zuletzt '+fmt(o.lastD):''}${o.off?` · <b>${o.off} unterwegs</b>`:''}</div></div><span class="sub">›</span></div></div>`).join('')||'<div class="empty">Keine Kunden gefunden.</div>'}
 async function route(){
   const h=location.hash||'#/';const m=h.match(/^#\/analyse\/([^/]+)\/([^/]+)\/([^/]+)/);
-  closeSheet();window.scrollTo(0,0);$('#bBack').style.display=['#/','','#/neu','#/nachfassen','#/mehr'].includes(h)?'none':'';
+  closeSheet();window.scrollTo(0,0);$('#bBack').style.display=['#/','','#/neu','#/nachfassen','#/mehr','#/kunden'].includes(h)?'none':'';
   try{
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
    let kd=h.match(/^#\/kunde\/(.+)$/);if(kd)return kunde(decodeURIComponent(kd[1]));
+   if(h==='#/kunden')return kunden();
    if(h==='#/msadmin')return msAdmin();if(h==='#/geteilt')return geteilt();if(h==='#/erklaert')return erklaert();
    if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
