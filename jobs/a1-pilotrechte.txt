@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+F=/run/a1-pilot-release/code/A1_Analytik_Pilot_v3.html
+S=$(ls /run/a1-pilot-sock/*.sock | head -1); echo "sock $S"
+grep -oE "(fetch|api)\(?['\"\`]/[a-zA-Z0-9_/.-]+" $F | sed -E "s/.*['\"\`]//" | sort -u | head -30
+for u in $(grep -oE "['\"\`]/api/[a-zA-Z0-9_/.-]+" $F | tr -d "'\"\`" | sort -u | head -15); do
+ a=$(curl -s -o /dev/null -w '%{http_code}/%{size_download}' --unix-socket $S -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://a1-analytik.sampower.de$u")
+ k=$(curl -s -o /dev/null -w '%{http_code}/%{size_download}' --unix-socket $S -H 'Remote-User: matthias.kagerl' -H 'Remote-Groups: a1-advisor' "http://a1-analytik.sampower.de$u")
+ echo "$u admin=$a advisor=$k"
+done
+grep -n "klassisch" /etc/a1-extra/app.html | head -3 | cut -c1-150
