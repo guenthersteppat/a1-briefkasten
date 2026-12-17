@@ -229,22 +229,33 @@ def archiv_frei_set():
     except Exception: return set()
 
 def archiv_ist_frei(fs, ck, dt):
-    y = str(dt or '')[:4]
+    y = str(dt or '?')[:4]
     return ('kunde', str(ck)) in fs or ('kunde_jahr', f'{ck}|{y}') in fs
 
 _AOV = {'t': 0, 'data': None}
+def _ajahr(*vals):
+    for v in vals:
+        v = str(v or '')
+        m = re.search(r'(?<!\d)(20[12]\d|2030)(?!\d)', v) or re.search(r'\b\d{1,2}\.\d{1,2}\.(\d{2})\b', v)
+        if m:
+            y = m.group(1); return y if len(y) == 4 else '20' + y
+        m = re.search(r'CAL(\d\d)-', v)
+        if m: return '20' + m.group(1)
+    return '?'
+
 def archiv_uebersicht():
     import glob
     if _AOV['data'] is not None and time.time() - _AOV['t'] < 3600: return _AOV['data']
     snaps = (['/var/lib/a1-archiv/archiv.sqlite'] if os.path.exists('/var/lib/a1-archiv/archiv.sqlite') else sorted(glob.glob('/srv/a1drop/incoming/*.sqlite'), key=os.path.getmtime))
     if not snaps: return {}
     s = sqlite3.connect('file:' + snaps[-1] + '?mode=ro&immutable=1', uri=True); s.row_factory = sqlite3.Row
-    out = {}
-    for r in s.execute("select d.customer_key ck, substr(coalesce(d.report_date,''),1,4) y, count(*) n from sample sm join document d on d.source_id=sm.source_document_id group by 1,2"):
+    out = {}; J = {}
+    for r in s.execute("select sm.sample_id sid, d.customer_key ck, d.report_date rd, sm.sampled_at sa, d.sampled_at dsa, d.name dn, d.source_report_no rn from sample sm join document d on d.source_id=sm.source_document_id"):
         ck = str(r['ck'] or '')
         if not ck: continue
-        out.setdefault(ck, {})[r['y'] or '?'] = r['n']
-    s.close(); _AOV.update(t=time.time(), data=out); return out
+        y = _ajahr(r['rd'], r['dsa'], r['rn'], r['dn'], r['sa'])
+        out.setdefault(ck, {}); out[ck][y] = out[ck].get(y, 0) + 1; J[r['sid']] = y
+    s.close(); _AOV.update(t=time.time(), data=out, jahr=J); return out
 
 def archiv_stichprobe(ck, jahr, n=5):
     import glob
@@ -254,10 +265,12 @@ def archiv_stichprobe(ck, jahr, n=5):
     rc = [r[1] for r in s.execute('pragma table_info(result)')]
     q = "select sm.sample_id sid, sm.source_document_id doc, d.sample_label sl, sm.external_sample_id ex, d.report_date rd, d.family fam, d.name dn from sample sm join document d on d.source_id=sm.source_document_id where d.customer_key=?"
     par = [ck]
-    if jahr and jahr != '?': q += " and substr(coalesce(d.report_date,''),1,4)=?"; par.append(jahr)
-    q += " order by random() limit ?"; par.append(n)
+    archiv_uebersicht(); J = _AOV.get('jahr') or {}
+    q += " order by random()"
     out = []
     for r in s.execute(q, par):
+        if jahr and J.get(r['sid'], '?') != jahr: continue
+        if len(out) >= n: break
         if 'source_document_id' in rc: w = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=? and source_document_id=? limit 40', (r['sid'], r['doc'])).fetchall()
         else: w = s.execute('select parameter_raw,raw,unit_raw from result where sample_id=? limit 40', (r['sid'],)).fetchall()
         out.append({'probe': r['ex'], 'stelle': r['sl'], 'datum': r['rd'], 'labor': r['fam'], 'dokument': r['dn'], 'werte': [{'p': x['parameter_raw'], 'v': x['raw'], 'u': x['unit_raw'] or ''} for x in w]})
@@ -292,7 +305,8 @@ def archive_rows(kunde, stelle, have):
                 else: continue
                 w = [{'p': x['parameter_raw'], 'v': x['raw'], 'u': x['unit_raw'] or ''} for x in q]
                 if w:
-                    frei = archiv_ist_frei(fs, kunde, r['dt'])
+                    if not _AOV.get('jahr'): archiv_uebersicht()
+                    frei = archiv_ist_frei(fs, kunde, (_AOV.get('jahr') or {}).get(r['sid']) or _ajahr(r['dt']))
                     out.append({'datum': r['dt'], 'labor': (r['fam'] or 'Archiv') + (' · Archiv (Labor-freigegeben)' if frei else ' · Archiv (ungeprüft)'), 'probe': r['ex'], 'archiv': not frei, 'archiv_frei': frei, 'werte': w})
         finally: s.close()
         return out
