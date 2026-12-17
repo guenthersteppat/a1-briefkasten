@@ -155,7 +155,7 @@ function card(s){
    const a=kwAmpel(s)||'grau';const col={rot:'#d64545',gelb:'#e0b020',gruen:'#7DB32A',grau:'#aaa'}[a];const lbl={rot:'Auffällig',gelb:'Beobachten',gruen:'Im Rahmen',grau:'Keine Ampel'}[a];
    const K=[['pH-Wert','pH'],['Essigsäure','Essig'],['Propionsäure','Propion'],['Trockenrückstand (105°C)','TS']].filter(([k])=>s.kw[k]).slice(0,3);
    return `<div class="card cc" style="border-left:5px solid ${col}" onclick="ccToggle(this,event)">
-    <div class="row" style="align-items:center"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${kname(s)}</div>
+    <div class="row" style="align-items:center"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.kunde?`<a href="#/kunde/${encodeURIComponent(s.kunde)}" onclick="event.stopPropagation()" style="color:inherit;text-decoration:none">${kname(s)} ›</a>`:kname(s)}</div>
     <div class="sub" style="font-size:12px">${esc(s.behaelter||'')} · ${fmt(s.berichtsdatum)} · ${esc(s.werte_labor||s.labor||'')}${s.manuell&&s.manuell.length?' · ✍️':''}</div></div>
     <span class="tag" style="background:${col}22;color:#222;white-space:nowrap">${lbl}</span></div>
     <div class="sub" style="margin-top:4px;font-size:12px">${K.map(([k,n])=>`${n} <b>${esc(s.kw[k][0])}</b>`).join(' · ')}</div>
@@ -624,6 +624,36 @@ function mehr(){nav('mehr');V().innerHTML=`<div class="wrap"><div class="ttl" st
   ${ME.role==='a1-admin'?`<div class="card click" onclick="location.href='/admin/zugaenge/'"><div class="ttl">🗝️ Zugänge verteilen</div><div class="sub">Nur für dich sichtbar</div></div>`:''}
   <div class="foot">A1 Analytik · SaMpower · Version 1.0 · <a href="#/treffpunkt">Treffpunkt</a></div></div>`}
 function nav(n){document.querySelectorAll('.nav a').forEach(a=>a.classList.toggle('on',a.dataset.n===n))}
+
+// ---- Kundenakte: alle Proben eines Kunden über alle Labore ----
+function nbB(b){return String(b||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/f\d{5}/g,'').replace(/^s?\d{5}/,'').replace(/hauptfermenter/g,'hf').replace(/nachgärer|nachgaerer/g,'ng').replace(/fermenter/g,'f').replace(/[^a-z0-9]/g,'')||'?'}
+async function kunde(nr){nav('');if(!TR)await loadTracking();
+ const P=TR.proben.filter(s=>String(s.kunde||'')===String(nr));
+ if(!P.length){V().innerHTML=`<div class="wrap"><div class="empty">Zu Kunde ${esc(nr)} sind keine Proben sichtbar.</div></div>`;return}
+ const name=(P.find(s=>s.kunde_name||s.kunde_text)||{});const nm=name.kunde_name||name.kunde_text||('Kunde '+nr);
+ const bet=[...new Set(P.map(s=>s.betreuer).filter(Boolean))].join(', ');const labs=[...new Set(P.map(s=>s.werte_labor||s.labor).filter(Boolean))];
+ const mitW=P.filter(s=>s.kw).sort((a,b)=>(b.berichtsdatum||'').localeCompare(a.berichtsdatum||''));
+ const offen=P.filter(s=>!s.kw&&s.stufe<5&&!stale(s));
+ const G={};mitW.forEach(s=>{const k=nbB(s.behaelter||s.bezeichnung);(G[k]=G[k]||[]).push(s)});
+ const col=a=>({rot:'#d64545',gelb:'#e0b020',gruen:'#7DB32A',grau:'#aaa'}[a||'grau']);const lbl=a=>({rot:'Auffällig',gelb:'Beobachten',gruen:'Im Rahmen',grau:'Keine Ampel'}[a||'grau']);
+ const K=[['pH-Wert','pH'],['Essigsäure','Essig'],['Propionsäure','Propion'],['Trockenrückstand (105°C)','TS']];
+ const tiles=Object.values(G).sort((a,b)=>(b[0].berichtsdatum||'').localeCompare(a[0].berichtsdatum||'')).map(L=>{const s=L[0],a=kwAmpel(s);
+  const prev=L[1];const tr=(k)=>{if(!prev||!prev.kw[k]||!s.kw[k])return '';const x=parseFloat(String(s.kw[k][0]).replace(/\./g,'').replace(',','.')),y=parseFloat(String(prev.kw[k][0]).replace(/\./g,'').replace(',','.'));if(isNaN(x)||isNaN(y)||y===0)return '';const d=(x-y)/Math.abs(y);return Math.abs(d)<.1?' →':d>0?' ↑':' ↓'};
+  return `<div class="card cc" style="border-left:5px solid ${col(a)}" onclick="go('#/verlauf/t/${encodeURIComponent(s.probe)}')">
+   <div class="row" style="align-items:center"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:15px">${esc(s.behaelter||s.bezeichnung||'Probe')}</div>
+   <div class="sub" style="font-size:12px">zuletzt ${fmt(s.berichtsdatum)} · ${esc(s.werte_labor||s.labor||'')} · ${L.length} Ergebnis${L.length>1?'se':''}</div></div>
+   <span class="tag" style="background:${col(a)}22;color:#222">${lbl(a)}</span></div>
+   <div class="sub" style="margin-top:4px;font-size:12px">${K.filter(([k])=>s.kw[k]).slice(0,3).map(([k,n])=>`${n} <b>${esc(s.kw[k][0])}</b>${tr(k)}`).join(' · ')}</div>
+   <div class="sub" style="margin-top:4px;font-size:12px">📈 Verlauf ansehen</div></div>`}).join('');
+ const rows=P.slice().sort((a,b)=>((b.berichtsdatum||b.eingang||'')).localeCompare(a.berichtsdatum||a.eingang||'')).slice(0,60).map(s=>`<tr style="cursor:pointer" onclick="go('#/verlauf/t/${encodeURIComponent(s.probe)}')"><td style="white-space:nowrap">${fmt(s.berichtsdatum||s.eingang)}</td><td>${esc(s.behaelter||'')}</td><td>${esc(s.werte_labor||s.labor||'')}</td><td>${s.kw?`<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col(kwAmpel(s))}"></span>`:esc(s.status||'')}</td></tr>`).join('');
+ V().innerHTML=`<div class="hero"><h1>${esc(nm)}</h1><p>Kunde ${esc(nr)}${bet?' · Betreuung: '+esc(bet):''}</p>
+  <div class="kpis"><div class="kpi"><b>${P.length}</b><small>Proben</small></div><div class="kpi"><b>${mitW.length}</b><small>mit Ergebnis</small></div><div class="kpi"><b>${offen.length}</b><small>unterwegs</small></div><div class="kpi"><b>${labs.length}</b><small>Labor${labs.length>1?'e':''}: ${esc(labs.join(', '))}</small></div></div></div>
+  <div class="wrap">
+  ${offen.length?`<div class="dayh">Unterwegs</div>${offen.map(card).join('')}`:''}
+  <div class="dayh">Behälter – letzter Stand</div>${tiles||'<div class="empty">Noch keine Ergebnisse.</div>'}
+  <div class="dayh">Alle Proben</div><div class="card" style="overflow:auto"><table><thead><tr><th>Datum</th><th>Behälter</th><th>Labor</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>${P.length>60?`<div class="sub">… ${P.length-60} ältere</div>`:''}</div>
+  <div class="sub" style="margin:8px 0 20px">Werte verschiedener Labore werden nicht miteinander verrechnet. Pfeile vergleichen nur mit dem vorigen Ergebnis desselben Behälters.</div>
+  <button class="btn ghost" onclick="askLab('${esc((mitW[0]||P[0]).probe)}','${esc(nm).replace(/'/g,'')}')">✉️ Anfrage ans Labor zu diesem Kunden</button></div>`}
 async function route(){
   const h=location.hash||'#/';const m=h.match(/^#\/analyse\/([^/]+)\/([^/]+)\/([^/]+)/);
   closeSheet();window.scrollTo(0,0);$('#bBack').style.display=['#/','','#/neu','#/nachfassen','#/mehr'].includes(h)?'none':'';
@@ -631,6 +661,7 @@ async function route(){
    if(m)return analyse(decodeURIComponent(m[1]),decodeURIComponent(m[2]),decodeURIComponent(m[3]));
    let vt=h.match(/^#\/verlauf\/t\/(.+)$/);if(vt)return verlauf('probe='+vt[1]);
    vt=h.match(/^#\/verlauf\/db\/([^/]+)\/([^/]+)\/([^/]+)/);if(vt)return verlauf(`id=${vt[1]}&sample=${vt[2]}&lab=${vt[3]}`);
+   let kd=h.match(/^#\/kunde\/(.+)$/);if(kd)return kunde(decodeURIComponent(kd[1]));
    if(h==='#/msadmin')return msAdmin();if(h==='#/geteilt')return geteilt();if(h==='#/erklaert')return erklaert();
    if(h==='#/labor')return labor();if(h==='#/fuehrung')return fuehrung();if(h==='#/abrufe')return abrufe();
    if(h==='#/neu')return home('neu');if(h==='#/nachfassen')return home('nachfassen');
