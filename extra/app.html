@@ -164,7 +164,7 @@ function card(s){
     <div style="display:flex;gap:6px;margin-top:8px;align-items:center" onclick="event.stopPropagation()">
      <label class="btn sm ghost" title="für Sammelversand auswählen"><input type="checkbox" class="selpdf" data-p="${esc(s.probe)}" ${SEL.has(s.probe)?'checked':''} onchange="selToggle('${esc(s.probe)}',this.checked)"></label>
      <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener">📄 PDF</a>${s.attest?` <a class="btn sm ghost" href="/x/api/attest?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" title="Original-Futterattest des Labors LKS mit SaM-Logo">🌾 Futterattest</a>`:''}
-     <button class="btn sm" onclick="sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button>
+     <button class="btn sm" onclick="sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}',pdfName(this.dataset.p))" data-p="${esc(s.probe)}">📲 Teilen</button>
      <button class="btn sm ghost" onclick="go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈</button>
      <button class="btn sm ghost" style="margin-left:auto" onclick="moreSheet('${esc(s.probe)}','${kn}')">⋯</button></div>
    </div>`}
@@ -365,8 +365,9 @@ const SEL=new Set();
 function selToggle(p,on){on?SEL.add(p):SEL.delete(p);selBar()}
 function selBar(){let b=document.getElementById('selBar');if(!b){b=document.createElement('div');b.id='selBar';b.style.cssText='position:fixed;left:50%;bottom:78px;transform:translateX(-50%);background:#1E231C;color:#fff;padding:10px 14px;border-radius:14px;z-index:50;display:flex;gap:10px;align-items:center;box-shadow:0 6px 20px #0004';document.body.appendChild(b)}
   if(!SEL.size){b.style.display='none';return}b.style.display='flex';b.innerHTML=`<b>${SEL.size} Bericht${SEL.size>1?'e':''} ausgewählt</b><button class="btn sm" onclick="shareMany()">📲 Alle teilen</button><button class="btn sm ghost" style="color:#fff" onclick="SEL.clear();document.querySelectorAll('.selpdf').forEach(i=>i.checked=false);selBar()">✕</button>`}
+function pdfName(p){const x=(TR&&TR.proben||[]).find(y=>y.probe===p)||{};let t=[x.kunde_name||x.kunde_text,x.kunde,x.behaelter,p].filter(v=>v&&v!=='None').join('_');t=t.replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/Ä/g,'Ae').replace(/Ö/g,'Oe').replace(/Ü/g,'Ue').replace(/ß/g,'ss').replace(/[^A-Za-z0-9._-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'');return (t.slice(0,120)||'SaM-Auswertung')+'.pdf'}
 async function shareMany(){toastMsg('PDFs werden erstellt …');const files=[];
-  for(const p of SEL){try{const r=await fetch('/x/api/kwpdf?probe='+encodeURIComponent(p),{credentials:'same-origin'});if(r.ok)files.push(new File([await r.blob()],('SaM-Auswertung_'+p+'.pdf').replace(/[^A-Za-z0-9._-]/g,'_'),{type:'application/pdf'}))}catch(e){}}
+  for(const p of SEL){try{const r=await fetch('/x/api/kwpdf?probe='+encodeURIComponent(p),{credentials:'same-origin'});if(r.ok)files.push(new File([await r.blob()],pdfName(p),{type:'application/pdf'}))}catch(e){}}
   if(!files.length){toastMsg('Keine PDFs erhalten.');return}
   try{if(navigator.canShare&&navigator.canShare({files})){await navigator.share({files,title:files.length+' SaM-Auswertungen'});selNone();return}}catch(e){if(e&&e.name==='AbortError')return}
   files.forEach(f=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove()});selNone();toastMsg(files.length+' PDFs heruntergeladen – Auswahl zurückgesetzt.')}

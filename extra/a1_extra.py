@@ -167,6 +167,14 @@ def _db_sample_ok(me, sid, sample, lab):
     return bool(r) and customer_allowed(me, r['customer_key'])
 
 
+def pdf_name(item, prefix=''):
+    """Dateiname mit Kundenname vorn: <Kunde>_<KdNr>_<Behälter>_<Probe>.pdf"""
+    nm = owner_maps()[1].get(item.get('kunde')) or item.get('kunde_text') or ''
+    t = '_'.join(x for x in (prefix, str(nm), str(item.get('kunde') or ''), str(item.get('behaelter') or ''), str(item.get('probe') or '')) if x and x != 'None')
+    for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('Ä', 'Ae'), ('Ö', 'Oe'), ('Ü', 'Ue'), ('ß', 'ss')): t = t.replace(a, b)
+    t = re.sub(r'[^A-Za-z0-9._-]+', '_', t).strip('_')
+    return (re.sub(r'_+', '_', t)[:120] or 'SaM-Auswertung') + '.pdf'
+
 def build_tracking(owner_filter):
     t = tracking_data(); own, lab, elig, owners_list = owner_maps(); out = []
     kb = {}
@@ -521,7 +529,7 @@ class H(BaseHTTPRequestHandler):
                 pdf = f.read_bytes()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
-                self.send_header('Content-Disposition', 'inline; filename="Futterattest_' + f.stem + '.pdf"')
+                self.send_header('Content-Disposition', 'inline; filename="' + pdf_name(item, 'Futterattest') + '"')
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
@@ -535,7 +543,7 @@ class H(BaseHTTPRequestHandler):
                 finally: a1_v5pdf.HIST_ANY_LAB = False
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
-                self.send_header('Content-Disposition', 'inline; filename="KW_' + re.sub(r'[^A-Za-z0-9-]', '_', item['probe']) + '.pdf"')
+                self.send_header('Content-Disposition', 'inline; filename="' + pdf_name(item) + '"')
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
