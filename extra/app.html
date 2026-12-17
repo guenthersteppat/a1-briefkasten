@@ -163,7 +163,7 @@ function card(s){
     <div class="ccx" style="display:none">${plain(s)}<div class="sub" style="margin-top:6px">${esc(s.kunde||'')} · Probe ${esc(s.probe)} · Probenahme ${fmt(s.probenahme)}${s.betreuer?' · '+esc(s.betreuer):''}</div></div>
     <div style="display:flex;gap:6px;margin-top:8px;align-items:center" onclick="event.stopPropagation()">
      <label class="btn sm ghost" title="für Sammelversand auswählen"><input type="checkbox" class="selpdf" data-p="${esc(s.probe)}" ${SEL.has(s.probe)?'checked':''} onchange="selToggle('${esc(s.probe)}',this.checked)"></label>
-     <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener">📄 PDF</a>
+     <a class="btn sm" href="/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener">📄 PDF</a>${s.attest?` <a class="btn sm ghost" href="/x/api/attest?probe=${encodeURIComponent(s.probe)}" target="_blank" rel="noopener" title="Original-Futterattest des Labors LKS mit SaM-Logo">🌾 Futterattest</a>`:''}
      <button class="btn sm" onclick="sharePdf('/x/api/kwpdf?probe=${encodeURIComponent(s.probe)}','SaM-Auswertung_${esc(s.probe)}.pdf')">📲 Teilen</button>
      <button class="btn sm ghost" onclick="go('#/verlauf/t/${encodeURIComponent(s.probe)}')">📈</button>
      <button class="btn sm ghost" style="margin-left:auto" onclick="moreSheet('${esc(s.probe)}','${kn}')">⋯</button></div>

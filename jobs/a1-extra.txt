@@ -37,6 +37,10 @@ case "$MODE" in
   fetch data/kunden_betreuer_crm.json.p7m /tmp/kc.p7m && openssl cms -decrypt -inform PEM -in /tmp/kc.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kunden_betreuer_crm.json; rm -f /tmp/kc.p7m
   fetch data/kundennamen.json.p7m /tmp/kn.p7m && openssl cms -decrypt -inform PEM -in /tmp/kn.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kundennamen.json; rm -f /tmp/kn.p7m
   fetch data/kundenadressen.json.p7m /tmp/ka.p7m && openssl cms -decrypt -inform PEM -in /tmp/ka.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kundenadressen.json; rm -f /tmp/ka.p7m
+  if curl -fsS -o /tmp/at.p7m "$G/data/atteste.tgz.p7m?t=$T" 2>/dev/null; then
+    openssl cms -decrypt -inform DER -binary -in /tmp/at.p7m -inkey /etc/a1-runner/server-dec.key -out /tmp/at.tgz && rm -rf $E/atteste.new && mkdir -p $E/atteste.new && tar -xzf /tmp/at.tgz -C $E/atteste.new --strip-components=1 && rm -rf $E/atteste && mv $E/atteste.new $E/atteste && echo "atteste: $(ls $E/atteste | wc -l)"
+    rm -f /tmp/at.p7m /tmp/at.tgz
+  fi
   chown -R root:a1pilot-socket $E; find $E -type d -exec chmod 750 {} +; find $E -type f -exec chmod 640 {} +; chmod 644 $O/a1_extra.py
   cat > /etc/systemd/system/a1-extra.service <<'UNIT'
 [Unit]

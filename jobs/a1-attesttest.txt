@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock
+ls /etc/a1-extra/atteste | wc -l
+curl -s -o /tmp/a.pdf -w "attest %{http_code} %{size_download}B %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/attest?probe=202683218"
+head -c 8 /tmp/a.pdf; echo; rm -f /tmp/a.pdf
+curl -s -o /dev/null -w "tracking %{http_code} %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' -H 'Accept-Encoding: gzip' "http://x/x/api/tracking"
+curl -s -o /dev/null -w "kwpdf %{http_code}\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/kwpdf?probe=26-156545-06"

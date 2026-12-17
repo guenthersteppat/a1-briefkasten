@@ -346,7 +346,7 @@ class H(BaseHTTPRequestHandler):
         if not me: return self.send(403, {'error': 'forbidden'})
         u = urlparse(self.path); q = parse_qs(u.query); p = u.path
         g = lambda k: (q.get(k, [''])[0] or '')[:200]
-        LOGW = {'/': 'Portal geöffnet', '/index.html': 'Portal geöffnet', '/x/api/pdf': 'PDF-Bericht', '/x/api/kwpdf': 'PDF-Auswertung', '/x/api/verlauf': 'Verlauf angesehen', '/klassisch': 'Klassische Ansicht'}
+        LOGW = {'/': 'Portal geöffnet', '/index.html': 'Portal geöffnet', '/x/api/pdf': 'PDF-Bericht', '/x/api/kwpdf': 'PDF-Auswertung', '/x/api/attest': 'Futterattest geöffnet', '/x/api/verlauf': 'Verlauf angesehen', '/klassisch': 'Klassische Ansicht'}
         if p in LOGW: log_abruf(me, LOGW[p], g('probe') or g('sample') or '')
         if p == '/x/api/hit': log_abruf(me, g('w') or 'Ansicht', g('k')); return self.send(200, {'ok': True})
         try:
@@ -456,6 +456,17 @@ class H(BaseHTTPRequestHandler):
                 self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
                 fn = re.sub(r'[^A-Za-z0-9._-]', '_', 'A1_' + str(out['document'].get('external_sample_id') or g('sample')))[:80] + '.pdf'
                 self.send_header('Content-Disposition', 'inline; filename="' + fn + '"')
+                self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
+                if self.command != 'HEAD': self.wfile.write(pdf)
+                return
+            if p == '/x/api/attest':
+                item = next((x for x in tracking_data().get('proben', []) if x.get('attest') and x.get('probe') == g('probe')), None)
+                f = (ETC / 'atteste' / (re.sub(r'[^0-9]', '', str(item.get('attest'))) + '.pdf')) if item else None
+                if not f or not f.is_file(): return self.send(404, {'error': 'Attest nicht gefunden'})
+                pdf = f.read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/pdf'); self.send_header('Content-Length', str(len(pdf)))
+                self.send_header('Content-Disposition', 'inline; filename="Futterattest_' + f.stem + '.pdf"')
                 self.send_header('Cache-Control', 'private, no-store'); self.end_headers()
                 if self.command != 'HEAD': self.wfile.write(pdf)
                 return
