@@ -192,7 +192,8 @@ function filtered(){
   p.sort((a,b)=>(b[k]||'').localeCompare(a[k]||'')||(b.berichtsdatum||'').localeCompare(a.berichtsdatum||'')||(b.eingang||'').localeCompare(a.eingang||''));return p;
 }
 function counts(p){const c={unterwegs:0,neu:0,nachfassen:0,alle:p.length};const lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
-  p.forEach(s=>{if(s.stufe<4&&!stale(s))c.unterwegs++;if(nf(s))c.nachfassen++;if(s.stufe>=4&&(s.berichtsdatum||'')>=lim)c.neu++});return c}
+  p.forEach(s=>{if(s.stufe<4&&!stale(s))c.unterwegs++;if(nf(s))c.nachfassen++;if(isNeu(s,lim))c.neu++});return c}
+function isNeu(s,lim){return s.stufe>=4&&(s.berichtsdatum||'')>=lim&&!(ME&&ME.labor&&s.versand)}
 function stale(s){return (s.probe==='–'||!s.probe)&&s.eingang&&(Date.now()-new Date(s.eingang+'T00:00'))>10*864e5}
 function nf(s){return s.nachfassen&&s.probe&&s.probe!=='–'}
 async function loadTracking(){TR=await j('/x/api/tracking'+(STATE.owner?'?owner='+encodeURIComponent(STATE.owner):''))}
@@ -204,12 +205,12 @@ function grouped(list){const k=SK[curSort()][0],lbl=SK[curSort()][1];let out='',
 function selMany(L){const on=!L.every(p=>SEL.has(p));L.forEach(p=>on?SEL.add(p):SEL.delete(p));document.querySelectorAll('.selpdf').forEach(c=>{c.checked=SEL.has(c.dataset.p)});selBar();toastMsg(on?L.length+' ausgewählt':'Auswahl entfernt')}
 function selNone(){SEL.clear();document.querySelectorAll('.selpdf').forEach(c=>c.checked=false);selBar()}
 async function home(tab){
-  if(tab&&tab!==STATE.tab)STATE.sort='';STATE.tab=tab||STATE.tab;
+  if(tab&&tab!==STATE.tab){STATE.sort='';STATE.lim=0}STATE.tab=tab||STATE.tab;
   if(!TR){V().innerHTML='<div class="wrap"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';await loadTracking()}
   const all=filtered(),c=counts(all),lim=new Date(Date.now()-14*864e5).toISOString().slice(0,10);
   let p=all;
   if(STATE.tab==='unterwegs')p=all.filter(s=>s.stufe<4&&!stale(s));
-  if(STATE.tab==='neu'){p=all.filter(s=>s.stufe>=4&&(s.berichtsdatum||'')>=lim)}
+  if(STATE.tab==='neu'){p=all.filter(s=>isNeu(s,lim))}
   if(STATE.tab==='nachfassen')p=all.filter(nf);
   const ownerSel=(ME.role==='a1-advisor')?'':`<select id="owner" onchange="STATE.owner=this.value;TR=null;home()"><option value="">Alle Betreuer</option>${OWNERS.map(o=>`<option value="${esc(o.id)}" ${o.id===STATE.owner?'selected':''}>${esc(o.label||o.id)}</option>`).join('')}</select>`;
   const head={unterwegs:'Unterwegs zu dir',neu:'Frisch eingetroffen',nachfassen:'Hier lohnt ein Anruf',alle:'Alle Proben'}[STATE.tab];
@@ -221,8 +222,8 @@ async function home(tab){
     <button class="chip ${curSort()==='eingang'?'on':''}" onclick="STATE.sort='eingang';home()" title="Tag, an dem die Probe beim Labor angekommen ist">Labor-Eingang</button>
     <button class="chip ${curSort()==='probenahme'?'on':''}" onclick="STATE.sort='probenahme';home()" title="Tag, an dem die Probe an der Anlage gezogen wurde">Probenahme</button>
     <input class="grow" placeholder="Kunde, Behälter, Probe …" value="${esc(STATE.q)}" oninput="STATE.q=this.value;clearTimeout(window._t);window._t=setTimeout(()=>{home();const i=document.querySelector('.bar input');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)"></div>
-    ${grouped(p.slice(0,120))||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}
-    ${p.length>120?`<div class="foot">${p.length-120} weitere – nutze die Suche oben.</div>`:''}
+    ${grouped(p.slice(0,STATE.lim||40))||'<div class="empty">Nichts offen – alles im grünen Bereich. 🌿</div>'}
+    ${p.length>(STATE.lim||40)?`<div style="text-align:center;margin:10px 0"><button class="btn sm ghost" onclick="STATE.lim=(STATE.lim||40)+60;home()">${Math.min(60,p.length-(STATE.lim||40))} weitere anzeigen (${p.length-(STATE.lim||40)} übrig)</button></div>`:''}${ME&&ME.labor&&STATE.tab==='neu'?'<div class="foot">Bereits über analytik@ verschickte Berichte stehen nicht mehr unter „neu da“, sondern nur noch unter „gesamt“.</div>':''}
     ${(()=>{setTimeout(selBar,0);return ''})()}<div class="foot">Gesamt = ${c.alle} Proben im Probenverlauf 2026${TR.bestand&&TR.bestand.freigegeben?` · ${TR.bestand.freigegeben} freigegebene Analysen in der Datenbank`:''}${TR.bestand&&TR.bestand.archiv?` · ${TR.bestand.archiv} Archivproben aus der Datenübernahme (Laborprüfung offen)`:''}<br>Datenstand Labor: ${esc(TR.quelle||'')} · <a href="#/treffpunkt">Treffpunkt</a></div></div>`;
   nav(STATE.tab==='unterwegs'?'home':STATE.tab);
 }

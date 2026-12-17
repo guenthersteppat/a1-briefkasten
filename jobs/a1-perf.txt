@@ -2,9 +2,9 @@
 X=/run/a1-extra/extra.sock
 uptime; free -m | head -2; nproc
 for u in "/x/api/tracking" "/x/api/me" "/" "/x/api/erreich" "/x/api/archiv/uebersicht"; do
- curl -s -o /tmp/p.out -w "$u %{http_code} %{size_download}B %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x$u"
+ curl -s --compressed -o /tmp/p.out -w "$u %{http_code} %{size_download}B %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x$u"
 done
-curl -s -o /dev/null -w "tracking2 %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/tracking"
+curl -s -o /dev/null -H "Accept-Encoding: gzip" -w "tracking2 gz %{size_download}B %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/tracking"
 curl -s -o /dev/null -w "kwpdf %{time_total}s\n" --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/kwpdf?probe=26-156545-06"
 curl -s -o /dev/null -w "extern %{http_code} %{time_total}s\n" https://a1-analytik.sampower.de/ 
 ps -eo pid,pcpu,pmem,rss,etime,comm --sort=-pcpu | head -8

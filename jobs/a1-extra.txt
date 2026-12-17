@@ -22,6 +22,7 @@ case "$MODE" in
  apply)
   mkdir -p $E/static $O /root/a1stage/extra-bak
   cp -a $CADDY /root/a1stage/extra-bak/caddy; cp -a $PERSIST /root/a1stage/extra-bak/persist
+  H0=$(cat $O/a1_extra.py $O/a1_v5pdf.py /etc/systemd/system/a1-extra.service 2>/dev/null | sha256sum); C0=$(sha256sum < $CADDY)
   fetch extra/a1_v5pdf.py $O/a1_v5pdf.py.new && python3 -m py_compile $O/a1_v5pdf.py.new && mv $O/a1_v5pdf.py.new $O/a1_v5pdf.py && chmod 644 $O/a1_v5pdf.py
   fetch extra/a1_extra.py $O/a1_extra.py.new && python3 -m py_compile $O/a1_extra.py.new && mv $O/a1_extra.py.new $O/a1_extra.py
   fetch extra/app.html $E/app.html
@@ -29,7 +30,7 @@ case "$MODE" in
   curl -fsS -o $E/static/meldekriterien.json "$G/extra/static/meldekriterien.json?t=$T" 2>/dev/null || echo '[]' > $E/static/meldekriterien.json
   cp -a $RUN/code/A1_Analytik_Pilot_v3.html $E/classic.html
   fetch data/tracking.json.p7m /tmp/tr.p7m
-  openssl cms -decrypt -inform PEM -in /tmp/tr.p7m -inkey /etc/a1-runner/server-dec.key -out $E/tracking.json || { echo DECRYPT FAIL; exit 2; }
+  openssl cms -decrypt -inform PEM -in /tmp/tr.p7m -inkey /etc/a1-runner/server-dec.key -out $E/tracking.json.new || { echo DECRYPT FAIL; exit 2; }; chown root:a1pilot-socket $E/tracking.json.new; chmod 640 $E/tracking.json.new; mv $E/tracking.json.new $E/tracking.json
   rm -f /tmp/tr.p7m
   fetch data/historie.json.p7m /tmp/hi.p7m && openssl cms -decrypt -inform PEM -in /tmp/hi.p7m -inkey /etc/a1-runner/server-dec.key -out $E/historie.json; rm -f /tmp/hi.p7m
   fetch data/kunden_betreuer.json.p7m /tmp/kb.p7m && openssl cms -decrypt -inform PEM -in /tmp/kb.p7m -inkey /etc/a1-runner/server-dec.key -out $E/kunden_betreuer.json; rm -f /tmp/kb.p7m
@@ -70,7 +71,9 @@ UNIT
       sqlite3 "$SNAP" ".backup /var/lib/a1-archiv/archiv.tmp" 2>/dev/null || cp "$SNAP" /var/lib/a1-archiv/archiv.tmp
       chmod 0400 /var/lib/a1-archiv/archiv.tmp; mv /var/lib/a1-archiv/archiv.tmp /var/lib/a1-archiv/archiv.sqlite; echo "archiv kopie aktualisiert"; fi
     chown -R a1extra:a1extra /var/lib/a1-archiv; chmod 0500 /var/lib/a1-archiv; chmod 0400 /var/lib/a1-archiv/archiv.sqlite; fi
-  systemctl daemon-reload; systemctl enable a1-extra >/dev/null 2>&1; systemctl restart a1-extra; sleep 3
+  H1=$(cat $O/a1_extra.py $O/a1_v5pdf.py /etc/systemd/system/a1-extra.service 2>/dev/null | sha256sum)
+  systemctl daemon-reload; systemctl enable a1-extra >/dev/null 2>&1
+  if [ "$H0" != "$H1" ] || ! systemctl is-active --quiet a1-extra; then systemctl restart a1-extra; sleep 3; echo 'extra neu gestartet (Code geaendert)'; else echo 'extra NICHT neu gestartet (nur Daten)'; fi
   systemctl is-active --quiet a1-extra || { echo "EXTRA NOT ACTIVE"; journalctl -u a1-extra -n 8 --no-pager -o cat; exit 2; }
   python3 - "$CADDY" "$PERSIST" <<'PY'
 import sys
@@ -86,7 +89,7 @@ print('caddy a1extra live',open(live).read().count('@a1extra'),'persist',open(pe
 PY
   sed "s#/run/credentials/a1-pilot-web.service/cert#/etc/letsencrypt/live/a1-analytik.sampower.de/fullchain.pem#;s#/run/credentials/a1-pilot-web.service/key#/etc/letsencrypt/live/a1-analytik.sampower.de/privkey.pem#" $CADDY > /tmp/cv.caddy
   if ! caddy validate --config /tmp/cv.caddy --adapter caddyfile >/tmp/cv.txt 2>&1; then echo CADDY INVALID; tail -2 /tmp/cv.txt; cp -a /root/a1stage/extra-bak/caddy $CADDY; cp -a /root/a1stage/extra-bak/persist $PERSIST; exit 2; fi
-  systemctl restart a1-pilot-web; sleep 3
+  if [ "$C0" != "$(sha256sum < $CADDY)" ]; then systemctl restart a1-pilot-web; sleep 3; echo 'web neu gestartet'; else echo 'web unveraendert, kein Neustart'; fi
   systemctl is-active --quiet a1-pilot-web || { cp -a /root/a1stage/extra-bak/caddy $CADDY; cp -a /root/a1stage/extra-bak/persist $PERSIST; systemctl restart a1-pilot-web; echo "WEB FAILED -> rolled back"; exit 2; }
   curl -s --unix-socket /run/a1-extra/extra.sock -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' http://a1-analytik.sampower.de/x/api/tracking -o /tmp/xe0.json
   test_ep; rm -f /tmp/xe0.json
