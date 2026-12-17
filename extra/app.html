@@ -197,8 +197,12 @@ function stale(s){return (s.probe==='–'||!s.probe)&&s.eingang&&(Date.now()-new
 function nf(s){return s.nachfassen&&s.probe&&s.probe!=='–'}
 async function loadTracking(){TR=await j('/x/api/tracking'+(STATE.owner?'?owner='+encodeURIComponent(STATE.owner):''))}
 function grouped(list){const k=SK[curSort()][0],lbl=SK[curSort()][1];let out='',cur=null,buf=[];
-  const flush=()=>{if(buf.length)out+=`<div class="dayh">${esc(lbl)}: ${esc(dayHead(cur))} <span class="sub">· ${buf.length} Probe${buf.length===1?'':'n'}</span></div><div class="grid2">${buf.map(card).join('')}</div>`;buf=[]};
-  list.forEach(s=>{const d=s[k]||'';if(d!==cur){flush();cur=d}buf.push(s)});flush();return out}
+  const flush=()=>{if(buf.length){const ps=buf.filter(x=>x.kw).map(x=>x.probe);out+=`<div class="dayh" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span>${esc(lbl)}: ${esc(dayHead(cur))} <span class="sub">· ${buf.length} Probe${buf.length===1?'':'n'}</span></span>${ps.length?`<button class="btn sm ghost" style="margin-left:auto" onclick='selMany(${JSON.stringify(ps)})'>☑ alle ${ps.length} des Tages</button>`:''}</div><div class="grid2">${buf.map(card).join('')}</div>`}buf=[]};
+  list.forEach(s=>{const d=s[k]||'';if(d!==cur){flush();cur=d}buf.push(s)});flush();
+  const all=list.filter(x=>x.kw).map(x=>x.probe);
+  return (all.length?`<div style="display:flex;gap:8px;margin:4px 0 8px;flex-wrap:wrap"><button class="btn sm ghost" onclick='selMany(${JSON.stringify(all)})'>☑ Alle ${all.length} Berichte auswählen</button><button class="btn sm ghost" onclick="selNone()">☐ Auswahl aufheben</button></div>`:'')+out}
+function selMany(L){const on=!L.every(p=>SEL.has(p));L.forEach(p=>on?SEL.add(p):SEL.delete(p));document.querySelectorAll('.selpdf').forEach(c=>{c.checked=SEL.has(c.dataset.p)});selBar();toastMsg(on?L.length+' ausgewählt':'Auswahl entfernt')}
+function selNone(){SEL.clear();document.querySelectorAll('.selpdf').forEach(c=>c.checked=false);selBar()}
 async function home(tab){
   if(tab&&tab!==STATE.tab)STATE.sort='';STATE.tab=tab||STATE.tab;
   if(!TR){V().innerHTML='<div class="wrap"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';await loadTracking()}
