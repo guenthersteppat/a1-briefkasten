@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+X=/run/a1-extra/extra.sock; D=/tmp/a1pdfb; rm -rf $D; mkdir -p $D
+for P in 26-156903-05 26-156903-06 26-156903-07 26-156981-01 26-156981-02 26-156981-03 26-156981-04 26-156981-05 26-156981-06 26-160239-03 26-160239-04 26-160239-05 26-160239-06 26-160239-10 26-160239-11 26-160239-12; do
+  H=$(curl -s -D - -o $D/t.pdf --unix-socket $X -H 'Remote-User: guntis' -H 'Remote-Groups: a1-admin' "http://x/x/api/kwpdf?probe=$P" | grep -i '^content-disposition' | sed -E 's/.*filename="([^"]+)".*/\1/' | tr -d '\r')
+  [ -n "$H" ] && mv $D/t.pdf "$D/$H"
+done
+rm -f $D/t.pdf; echo TB64; tar -C $D -czf - . | base64 -w0; echo; echo ETB64; rm -rf $D
